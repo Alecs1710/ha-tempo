@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- **Album colors changes on covers of a single colour too.** Light and dark shades of one colour now count as different colours, so a cover in browns, say, moves between a dark and a light brown instead of staying on one.
+
 ## 1.1.0
 
 - **See where Album colors finds each colour.** The new tab marks the spots on the cover and shows the colour and brightness sent to each light, including any calibration. It highlights the colours playing now.

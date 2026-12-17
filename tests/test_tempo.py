@@ -58,6 +58,13 @@ class Album(unittest.IsolatedAsyncioTestCase):
         image.save(stream, "PNG")
         self.assertEqual(len(album.palette(stream.getvalue())), 1)
 
+    def test_one_hue_cover_keeps_light_and_dark(self):
+        image = Image.new("RGB", (100, 100), (68, 35, 17))
+        image.paste((175, 114, 77), (0, 0, 40, 100))
+        stream = BytesIO()
+        image.save(stream, "PNG")
+        self.assertEqual(len(album.palette(stream.getvalue())), 2)
+
     def test_dark_colours_dim(self):
         play = album.Playback(None, None, NS(base={"on": True, "brightness": 200}, direction=1))
         play.key, play.colors = ("playing", None), [[0, 100, 100], [240, 100, 20]]

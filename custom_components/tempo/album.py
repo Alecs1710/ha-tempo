@@ -51,9 +51,10 @@ def palette(data: bytes):
 
 
 def apart(a, b):
-    """How different two colours look: hue degrees, weighted by how coloured they are, plus saturation."""
+    """How different two colours look: hue degrees, weighted by how coloured they are, plus saturation and lightness."""
     hue = abs(a[0] - b[0]) % 360
-    return min(hue, 360 - hue) * min(a[1], b[1]) / 100 + abs(a[1] - b[1]) / 2
+    light = abs(a[2] - b[2]) / 2 if len(a) > 2 and len(b) > 2 else 0  # one hue in light and dark shades: both count
+    return min(hue, 360 - hue) * min(a[1], b[1]) / 100 + abs(a[1] - b[1]) / 2 + light
 
 
 def around(colors):
