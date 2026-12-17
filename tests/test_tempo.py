@@ -169,6 +169,19 @@ class Album(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bl.command({"on": True, "hs_color": [48, 92]}, caps)[2]["hs_color"], [48, 92])
         self.assertEqual(bl.command({"on": True, "hs_color": [48, 92], "straight": True}, {**caps, "xy": False})[2]["hs_color"], [48, 92])
 
+    def test_effect_whites_stay_in_colour_mode(self):
+        import bond_logic as bl
+        import effects
+
+        candle = next(e for e in effects.BUILT_IN if e["id"] == "candle")
+        look = effects.Player(candle, {"brightness": 200, "hs_color": [230, 80]}, seed=1).next()[0]
+        self.assertTrue(look["straight"])
+        data = bl.command(look, {"light": True, "dim": True, "color": True, "temp": True, "xy": True})[2]
+        self.assertNotIn("color_temp_kelvin", data)  # an IKEA colour bulb would start each fade from the last colour
+        self.assertAlmostEqual(data["xy_color"][0], 0.5, delta=0.04)
+        self.assertEqual(bl.kelvin_to_xy(2700), [0.4593, 0.4107])
+        self.assertIn("color_temp_kelvin", bl.command(look, {"light": True, "dim": True, "temp": True})[2])
+
     async def test_bond_spread(self):
         from test_bonds import bonds
         from test_lights import AB

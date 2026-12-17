@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- **Candle no longer flashes the colour from before.** On colour bulbs an effect's white tones (Candle) are sent as colours, so the bulb stays in colour mode: some bulbs started every white fade from the last colour they held, an album's blue, say.
+
 ## 1.4.0
 
 - **Shuffle for Album colors.** A new effect direction, for lights and bonds: each round of the 8 turns plays in a new order, each colour still as often as it fills the cover, never the same colour twice in a row while another is left.

@@ -192,6 +192,7 @@ class Player:
             look["hs_color"] = [round(self.hue, 1), round(sat if sat is not None else base_sat, 1)]
         elif f.get("kelvin") is not None:
             look["color_temp_kelvin"] = int(self._pick(f["kelvin"], 1500, 9000))
+            look["straight"] = True  # a colour bulb plays it in colour mode (bond_logic.command)
         else:
             for k in ("hs_color", "color_temp_kelvin"):
                 if self.base.get(k):

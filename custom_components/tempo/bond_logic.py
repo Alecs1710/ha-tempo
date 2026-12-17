@@ -88,6 +88,22 @@ def hs_to_xy(hs) -> list[float]:
     return [round(x / total, 4), round(y / total, 4)] if total else [0.3227, 0.329]
 
 
+def kelvin_to_xy(kelvin) -> list[float]:
+    """A white tone as CIE xy on the black-body line (Kang et al. 2002), for colour bulbs that fade it in colour mode."""
+    t = max(1667.0, min(25000.0, float(kelvin)))
+    if t <= 4000:
+        x = -0.2661239e9 / t**3 - 0.2343589e6 / t**2 + 0.8776956e3 / t + 0.179910
+    else:
+        x = -3.0258469e9 / t**3 + 2.1070379e6 / t**2 + 0.2226347e3 / t + 0.240390
+    if t <= 2222:
+        y = -1.1063814 * x**3 - 1.34811020 * x**2 + 2.18555832 * x - 0.20219683
+    elif t <= 4000:
+        y = -0.9549476 * x**3 - 1.37418593 * x**2 + 2.09137015 * x - 0.16748867
+    else:
+        y = 3.0817580 * x**3 - 5.87338670 * x**2 + 3.75112997 * x - 0.37001483
+    return [round(x, 4), round(y, 4)]
+
+
 def command(look: dict, caps: dict, transition: float | None = None) -> tuple[str, str, dict]:
     """(domain, service, data) that gives an entity this look as far as it can (None: nothing to do)."""
     d = caps.get("domain")
@@ -116,7 +132,11 @@ def command(look: dict, caps: dict, transition: float | None = None) -> tuple[st
         elif caps.get("temp"):
             data["color_temp_kelvin"] = hs_to_kelvin(look["hs_color"])
     elif look.get("color_temp_kelvin"):
-        if caps.get("temp") or caps.get("color"):
+        if caps.get("color") and look.get("straight") and caps.get("xy"):
+            # In colour mode, so the bulb never switches modes mid-effect: some (IKEA) then start each white fade
+            # from the last colour they held.
+            data["xy_color"] = kelvin_to_xy(look["color_temp_kelvin"])
+        elif caps.get("temp") or caps.get("color"):
             data["color_temp_kelvin"] = int(look["color_temp_kelvin"])
     if look.get("effect") and look["effect"] in caps.get("effects", []):
         data["effect"] = look["effect"]
