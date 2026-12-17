@@ -29,10 +29,10 @@ def cover(first="red"):
 
 class Album(unittest.IsolatedAsyncioTestCase):
     def test_prominence_and_fallback(self):
-        self.assertEqual(album.palette(cover()), [[0, 100], [240, 100]])
+        self.assertEqual(album.palette(cover()), [[0, 100, 100], [240, 100, 100]])
         stream = BytesIO()
         Image.new("RGB", (10, 10), "gray").save(stream, "PNG")
-        self.assertEqual(album.palette(stream.getvalue()), [[0, 0]])
+        self.assertEqual([c[:2] for c in album.palette(stream.getvalue())], [[0, 0]])
         self.assertFalse(effects.fits(album.EFFECT, {"temp": True}))
         self.assertTrue(effects.fits(album.EFFECT, {"color": True}))
 
@@ -45,6 +45,13 @@ class Album(unittest.IsolatedAsyncioTestCase):
         stream = BytesIO()
         image.save(stream, "PNG")
         self.assertEqual(len(album.palette(stream.getvalue())), 1)
+
+    def test_dark_colours_dim(self):
+        play = album.Playback(None, None, NS(base={"on": True, "brightness": 200}, direction=1))
+        play.key, play.colors = ("playing", None), [[0, 100, 100], [240, 100, 20]]
+        self.assertEqual(play.look()["brightness"], 200)
+        self.assertEqual(play.look(1)["brightness"], round(200 * (0.3 + 0.7 * 0.2)))
+        self.assertEqual(play.look(1)["hs_color"], [240, 100])
 
     def test_straight_fades(self):
         import bond_logic as bl

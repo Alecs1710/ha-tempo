@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- **Album colors dims on dark colours (trial).** A dark colour on the cover is a dimmer light, never below 30 % of the brightness you set; bright colours keep it.
+
 ## 1.0.2
 
 - **Album colors stays inside the cover's colours.** A fade between two of them goes straight from one to the other, where the light can (xy colour), instead of round the colour wheel: yellow to blue no longer passes through green.

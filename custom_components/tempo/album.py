@@ -12,6 +12,7 @@ from PIL import Image
 ID = "album_colors"
 EFFECT = {"id": ID, "name": "Album colors", "lights": "color", "album": True, "frames": []}
 HOLD = 8.0  # seconds on each colour at speed 1
+DIM = 0.3  # the darkest cover colour still gives this share of the set brightness
 FADE = 1.5  # seconds from one colour to the next
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,8 +25,8 @@ def palette(data: bytes):
         ranked = [colors[i*3:i*3+3] for _, i in sorted(indexed.getcolors(), reverse=True)]
     vivid = [c for c in ranked if max(c) > 40 and min(c) < 225 and max(c)-min(c) > 32]
     distinct = []
-    for h, s, _ in (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)):
-        color = [round(h*360, 1), round(s*100, 1)]
+    for h, s, v in (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)):
+        color = [round(h*360, 1), round(s*100, 1), round(v*100, 1)]
         if not any(apart(color, kept) < 20 for kept in distinct):  # near the same colour: one is enough
             distinct.append(color)
         if len(distinct) == 6:
@@ -134,6 +135,10 @@ class Playback:
             look.pop("color_temp_kelvin", None)
             look.pop("effect", None)
             i = self.index + offset if self.key[0] == "playing" else 0
-            look["hs_color"] = self.colors[i % len(self.colors)]
+            color = self.colors[i % len(self.colors)]
+            look["hs_color"] = color[:2]
+            if len(color) > 2:  # a dark colour on the cover is a dimmer light (never below DIM of the set level)
+                level = look.get("brightness") or 255
+                look["brightness"] = max(1, round(level * (DIM + (1 - DIM) * color[2] / 100)))
             look["straight"] = True  # fade straight between the cover's colours, not round the colour wheel
         return look
