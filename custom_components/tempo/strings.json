@@ -106,7 +106,7 @@
   "issues": {
     "companion": {
       "title": "Companion is still installed",
-      "description": "Companion is still installed: remove it, then restart. Tempo has imported its lights, bonds and effects."
+      "description": "Tempo is waiting for Companion to be removed. Remove Companion, then restart: Tempo then imports its lights, bonds, effects and calibration and takes over."
     }
   }
 }

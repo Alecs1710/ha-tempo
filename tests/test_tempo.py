@@ -156,11 +156,22 @@ class Migration(unittest.IsolatedAsyncioTestCase):
                                       "homeassistant.components": NS(persistent_notification=notification)}):
             self.assertTrue(await migration.blocked(hass))
             issues.async_create_issue.assert_called_once()
-            self.assertIn("light.a_tempo", notification.async_create.call_args.args[1])
+            notification.async_create.assert_not_called()  # nothing is imported while Companion is still there
+            self.assertFalse((self.storage / "tempo.lights").exists())
+            self.save("companion.lights", {"known": {"light.a": {}, "light.b": {}}})  # changed before it was removed
             hass.config.components.clear()
             self.assertFalse(await migration.blocked(hass))
             issues.async_delete_issue.assert_called_once()
             notification.async_create.assert_called_once()
+            self.assertIn("light.b_tempo", notification.async_create.call_args.args[1])
+
+
+class CoverAddress(unittest.TestCase):
+    def test_a_new_token_is_the_same_cover(self):
+        a = album.picture("/api/media_player_proxy/media_player.pc?token=abc&cache=123")
+        self.assertEqual(a, album.picture("/api/media_player_proxy/media_player.pc?token=xyz&cache=123"))
+        self.assertNotEqual(a, album.picture("/api/media_player_proxy/media_player.pc?token=xyz&cache=456"))
+        self.assertEqual("/api/media_player_proxy/media_player.pc", album.picture("/api/media_player_proxy/media_player.pc?token=abc"))
 
 
 class Rigo(unittest.TestCase):

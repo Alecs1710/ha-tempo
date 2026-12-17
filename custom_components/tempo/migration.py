@@ -96,6 +96,12 @@ async def blocked(hass):
     from homeassistant.components import persistent_notification
     from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
+    if clash(hass):
+        # Import only once Companion is gone: its files stay after it is removed, and anything changed in it
+        # until then (a bond, an effect, calibration) comes along.
+        ir.async_create_issue(hass, "tempo", "companion", is_fixable=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="companion")
+        return True
     mapping = await hass.async_add_executor_job(import_files, Path(hass.config.path()))
     if mapping is not None:
         for entry in er.async_get(hass).entities.values():
@@ -104,9 +110,5 @@ async def blocked(hass):
         message = "Tempo imported Companion. Update dashboard references.\n\n"
         message += "\n".join(f"- `{old}` → `{new}`" for old, new in sorted(mapping.items()))
         persistent_notification.async_create(hass, message, title="Tempo", notification_id="tempo_import")
-    if clash(hass):
-        ir.async_create_issue(hass, "tempo", "companion", is_fixable=False,
-                              severity=ir.IssueSeverity.WARNING, translation_key="companion")
-        return True
     ir.async_delete_issue(hass, "tempo", "companion")
     return False

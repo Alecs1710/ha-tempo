@@ -25,6 +25,15 @@ def palette(data: bytes):
             (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)[:6])]
 
 
+def picture(url):
+    """The cover's address without the access token Home Assistant rotates every few minutes (same cover)."""
+    if not url or "?" not in url:
+        return url
+    path, query = url.split("?", 1)
+    kept = "&".join(p for p in query.split("&") if not p.startswith("token="))
+    return f"{path}?{kept}" if kept else path
+
+
 def entity(hass, source):
     from homeassistant.components.media_player import DATA_COMPONENT
 
@@ -71,7 +80,7 @@ class Playback:
         if not state or state.state not in ("playing", "paused"):
             return None, None
         a = state.attributes
-        return state.state, (a.get("entity_picture"), a.get("media_title"), a.get("media_content_id"))
+        return state.state, (picture(a.get("entity_picture")), a.get("media_title"), a.get("media_content_id"))
 
     async def next(self):
         while True:
