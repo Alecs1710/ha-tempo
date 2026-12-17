@@ -1,4 +1,4 @@
-import { el, loadHaElements, toast, fab, RIGO_STYLE, defineOnce, createDialogs, createRouter } from "./rigo/js/index.js?v=1.0.0";
+import { el, loadHaElements, toast, fab, RIGO_STYLE, defineOnce, createDialogs, createRouter } from "./rigo/js/index.js?v=2.0.0";
 
 const MDI = {
   bulb: "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
@@ -122,10 +122,10 @@ class TempoPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._editing = null; // {kind, item, originalId, problems}
-    // Dialogs that Back closes, and an address for every page (tabs included), from Rigo.
+    // Dialogs that Back closes, and an address for every page, with Back going one level out, from Rigo.
     this._dialogs = createDialogs({ root: this.shadowRoot, closeIcon: MDI.close, key: "tempo" });
     this._router = createRouter({ route: () => this._route, root: this.shadowRoot, defaultPrefix: "/tempo",
-      tabs: TABS.map(([t]) => t), dialogs: this._dialogs, key: "tempo" });
+      parent: (path, state) => this._above(path, state), tabs: TABS.map(([t]) => t), dialogs: this._dialogs, key: "tempo" });
     this._router.captureTabs();
     // The calibration pair list and its empty picker share one address: Back between them redraws.
     this._onPop = () => {
@@ -182,12 +182,14 @@ class TempoPanel extends HTMLElement {
     if (path === this._route?.path && !!picker !== this._picker) this.route = this._route;
   }
 
-  _parent() {
-    return this._tab === "lights" ? "/lights/" + this._lightsSub : "/" + this._tab;
+  // The page one level out: an item's list. Tabs and lists are top pages.
+  _above(path, state) {
+    const [tab, kind, key] = path.split("/").filter(Boolean);
+    if (tab !== "lights") return null;
+    if (kind === "calibration") return key || state.tempoPicker ? "/lights/calibration" : null;
+    return key ? (kind === "effect" ? "/lights/effects" : "/lights/lights") : null;
   }
-
-  _ownsPage() { return this._router.ownsPage(); }
-  _close() { this._router.back(this._parent()); }
+  _close() { this._router.back(); }
 
   _itemPath(kind, id) {
     // Keep an actual id of "new" distinct from an unsaved item.
@@ -220,9 +222,11 @@ class TempoPanel extends HTMLElement {
     clearTimeout(this._albumTimer);
     window.removeEventListener("popstate", this._onPop);
     this._dialogs.disconnect();
+    this._router.disconnect();
   }
   connectedCallback() {
     this._dialogs.connect();
+    this._router.connect();
     window.addEventListener("popstate", this._onPop);
     if (this._waiting) this._waitForHa();
     if (this._tab === "album") this._renderBody();
@@ -397,7 +401,7 @@ class TempoPanel extends HTMLElement {
           else if (kind === "effect") r = await this.ws({ type: "tempo/effects/delete", effect_id: id });
           if (!r.ok) { this._closeModal(); this._toast((r.problems || []).join(" ")); return; }
           this._toast(kind === "bond" ? "Unbonded." : `Deleted “${name}”.`);
-          this._closeModal(() => this._navigate(this._parent(), true));
+          this._closeModal(() => this._close());
         } }, "Delete")));
   }
 

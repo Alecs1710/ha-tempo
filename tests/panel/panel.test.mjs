@@ -128,13 +128,18 @@ test("Lights sub-pages and calibration follow browser history", async () => {
   p._openCalibration("light.a", "light.b");
   await assertDrawn(p);
   assert.equal(location.pathname, "/tempo/lights/calibration/light.a/light.b");
-  history.back();
+  history.back(); // to the list: neither the picker nor the tabs opened before
   assert.equal(done, 2); // left the picker, then the pair
-  assert.equal(p._editing.a, "");
-  history.back();
   assert.equal(p._editing, null);
+  assert.equal(location.pathname, "/tempo/lights/calibration");
   history.forward();
   assert.equal(p._editing.kind, "calibrate");
+  history.back();
+  assert.equal(history.length, 2);
+  p._openCalibration(); // the picker shares the list's address
+  assert.equal(p._editing.kind, "calibrate");
+  p._close();
+  assert.equal(p._editing, null);
 });
 
 test("Removed lights suggests a match and confirms imports and deletions", async () => {

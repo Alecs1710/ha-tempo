@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- **Back goes one level out.** From a bond, an effect or a calibration it goes to its list, and from a list or tab to the page you were on before Tempo. It no longer walks through the items and tabs you had open. The browser's Back, the phone's and the arrow at the top all do the same.
+
 ## 1.4.1
 
 - **Candle no longer flashes the colour from before.** On colour bulbs an effect's white tones (Candle) are sent as colours, so the bulb stays in colour mode: some bulbs started every white fade from the last colour they held, an album's blue, say.
