@@ -20,7 +20,7 @@ import migration
 
 def cover(first="red"):
     image = Image.new("RGB", (100, 100), "gray")
-    for x, color, width in [(0, "black", 10), (10, "white", 10), (20, first, 25), (45, "blue", 15)]:
+    for x, color, width in [(0, (90, 90, 90), 10), (10, (150, 150, 150), 10), (20, first, 25), (45, "blue", 15)]:
         image.paste(color, (x, 0, x + width, 100))
     stream = BytesIO()
     image.save(stream, "PNG")
@@ -28,11 +28,44 @@ def cover(first="red"):
 
 
 class Album(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # Exact colours (variation has its own test), also in the copy the package modules import.
+        for module in [m for name, m in list(sys.modules.items()) if name.endswith("album") and hasattr(m, "VARY")]:
+            patcher = patch.object(module, "VARY", (0, 0, 0))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_turns_vary_a_little(self):
+        play = album.Playback(None, None, NS(base={"on": True, "brightness": 200}, direction=1))
+        play.key, play.colors, play.order = ("playing", None), [[100, 50, 50]], [0]
+        with patch.object(album, "VARY", (6, 8, 12)):
+            looks = [play.look() for _ in range(20)]
+        hues = {l["hs_color"][0] for l in looks}
+        self.assertGreater(len(hues), 1)
+        self.assertTrue(all(94 <= h <= 106 for h in hues))
+        self.assertEqual(play.look_at(0)["hs_color"], [100, 50])  # what the panel shows: the cover's own
+
+    def test_black_white_and_a_single_colour(self):
+        def kinds(image):
+            stream = BytesIO()
+            image.save(stream, "PNG")
+            return [(c["kind"], c["slots"]) for c in album.palette(stream.getvalue())]
+
+        # Mostly black, red and a white band half its size: black is capped and does not crowd the others out.
+        image = Image.new("RGB", (100, 100), (8, 8, 8))
+        image.paste((150, 5, 10), (0, 0, 20, 100))
+        image.paste((240, 240, 240), (20, 0, 30, 100))
+        got = dict(kinds(image))
+        self.assertEqual((got["dark"], got["white"], got["color"], sum(got.values())), (2, 3, 3, 8))
+        # One colour and nothing else: a light and a dark shade of it.
+        self.assertEqual([k for k, _ in kinds(Image.new("RGB", (10, 10), (150, 5, 10)))], ["color", "color"])
+
     def test_prominence_and_fallback(self):
         self.assertEqual([[*c["hs"], c["v"]] for c in album.palette(cover())], [[0, 100, 100], [240, 100, 100]])
         stream = BytesIO()
         Image.new("RGB", (10, 10), "gray").save(stream, "PNG")
-        self.assertEqual([c["hs"] for c in album.palette(stream.getvalue())], [[0, 0]])
+        self.assertEqual([(c["kind"], c["hs"]) for c in album.palette(stream.getvalue())],
+                         [("white", [35, 12]), ("white", [35, 12])])  # grey only: a warm white, light and dim
         self.assertFalse(effects.fits(album.EFFECT, {"temp": True}))
         self.assertTrue(effects.fits(album.EFFECT, {"color": True}))
 
@@ -56,7 +89,7 @@ class Album(unittest.IsolatedAsyncioTestCase):
         image.paste((235, 20, 25), (0, 0, 50, 100))
         stream = BytesIO()
         image.save(stream, "PNG")
-        self.assertEqual(len(album.palette(stream.getvalue())), 1)
+        self.assertEqual([c["v"] for c in album.palette(stream.getvalue())], [98.0, 49.0])  # one red, two shades
 
     def test_one_hue_cover_keeps_light_and_dark(self):
         image = Image.new("RGB", (100, 100), (68, 35, 17))

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- **Album colors always plays at least two colours.** A cover of a single colour plays it in a light and a dark shade.
+- **White and black on the cover count.** White plays as a white turn (keeping a faint tint if it has one), black as a dim turn of the main colour, at most 2 of the 8, so a mostly black cover does not leave the light nearly off. A thin white title counts too.
+- **Each turn strays a little from the cover's colour** (hue, saturation and brightness), so even several turns of one colour in a row keep moving. The Album colors tab shows the cover's own colours.
+
 ## 1.2.0
 
 - **Album colors plays each colour as long as it fills the cover.** A round has 8 turns, shared out by how much of the cover each colour covers: the main colour plays several turns in a row, a small accent once or not at all.

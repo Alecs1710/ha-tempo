@@ -5,6 +5,7 @@ import asyncio
 import colorsys
 from io import BytesIO
 import logging
+import random
 from statistics import median
 import time
 
@@ -15,6 +16,10 @@ EFFECT = {"id": ID, "name": "Album colors", "lights": "color", "album": True, "f
 SLOTS = 8  # turns in one round of the cover's colours
 HOLD = 8.0  # seconds on each colour at speed 1
 DIM = 0.3  # the darkest cover colour still gives this share of the set brightness
+WHITE = (35.0, 12.0, 100.0)  # white on the cover: a warm white
+MIN_SHARE = 0.02  # white or black filling less of the cover than this is left out
+MAX_DARK = 2  # black on the cover: at most this many turns of the main colour, dimmed
+VARY = (6.0, 8.0, 12.0)  # each turn strays this far from the cover's colour (hue °, saturation, brightness)
 FADE = 1.5  # seconds from one colour to the next
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,13 +27,21 @@ _LOGGER = logging.getLogger(__name__)
 def palette(data: bytes):
     with Image.open(BytesIO(data)) as image:
         image.thumbnail((160, 160))
-        indexed = image.convert("RGB").quantize(colors=12)
+        rgb_image = image.convert("RGB")
+        indexed = rgb_image.quantize(colors=12)
         colors = indexed.getpalette()
         ranked = [(i, colors[i*3:i*3+3], n) for n, i in sorted(indexed.getcolors(), reverse=True)]
-    # A colour, not grey, near-black or near-white: muted browns and skin count, as long as they are tinted.
-    vivid = [(i, c, n) for i, c, n in ranked if max(c) > 38 and min(c) < 225 and max(c)-min(c) >= 0.3 * max(c)]
-    distinct = {}  # colour -> [cluster, rgb, pixels]; a near-identical colour adds its pixels to the one kept
-    for i, rgb, n in vivid or ranked:
+        pixels = list(rgb_image.getdata())
+    width, height = indexed.size
+    # A colour: tinted, not near-black or near-white (muted browns and skin count). White areas play as a white
+    # turn, black ones as a dim turn of the main colour; mid greys are left out. White and black are counted
+    # pixel by pixel: a thin white title blends into the black around it when the cover is reduced to 12 colours.
+    tinted = lambda c: max(c) - min(c) >= 0.3 * max(c)
+    vivid = [(i, c, n) for i, c, n in ranked if max(c) > 38 and min(c) < 225 and tinted(c)]
+    whites = [n for n, c in enumerate(pixels) if min(c) >= 190 or (max(c) >= 190 and not tinted(c))]
+    darks = [n for n, c in enumerate(pixels) if max(c) <= 38]
+    distinct = {}  # colour -> [cluster or pixels, rgb, count]; a near-identical colour adds its count to the one kept
+    for i, rgb, n in vivid:
         h, s, v = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
         color = (round(h*360, 1), round(s*100, 1), round(v*100, 1))
         near = min(distinct, key=lambda kept: apart(color, kept), default=None)
@@ -36,22 +49,51 @@ def palette(data: bytes):
             distinct[near][2] += n
         elif len(distinct) < SLOTS:
             distinct[color] = [i, rgb, n]
-    slots = shares({color: n for color, (_, _, n) in distinct.items()})
+    main = max(distinct, key=lambda c: distinct[c][2], default=None)
+    kinds = {}
+    if len(whites) >= MIN_SHARE * len(pixels) or not (distinct or darks):
+        rgb = [round(sum(pixels[n][k] for n in whites) / len(whites)) for k in range(3)] if whites else [255, 255, 255]
+        h, s, _ = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
+        white = WHITE if s < 0.05 else (round(h*360, 1), round(min(s*100, 20), 1), 100.0)  # keeps a faint tint
+        distinct[white], kinds[white] = [whites or list(range(len(pixels))), rgb, max(len(whites), 1)], "white"
+    if len(darks) >= MIN_SHARE * len(pixels) and (main or kinds):
+        dark = (*(main or next(iter(kinds)))[:2], 0.0)
+        rgb = [round(sum(pixels[n][k] for n in darks) / len(darks)) for k in range(3)]
+        distinct[dark], kinds[dark] = [darks, rgb, len(darks)], "dark"
+    if not distinct:  # all mid grey
+        i, rgb, n = ranked[0]
+        distinct[WHITE], kinds[WHITE] = [i, rgb, n], "white"
+    if len(distinct) == 1:  # one colour only: it plays in a light and a dark shade
+        (color, (i, rgb, n)), = distinct.items()
+        shade = (*color[:2], round(color[2] * 0.5, 1))
+        distinct[shade], kinds[shade] = [i, rgb, n / 3], kinds.get(color, "color")
+    # Black does not crowd the colours out: they share the turns among themselves, then black takes its own
+    # (at most MAX_DARK, a mostly black cover would leave the light nearly off) from the colours with the most.
+    dark = next((c for c in distinct if kinds.get(c) == "dark"), None)
+    slots = shares({color: n for color, (_, _, n) in distinct.items() if color != dark})
+    if dark:
+        turns = min(MAX_DARK, max(1, round(distinct[dark][2] * SLOTS / sum(d[2] for d in distinct.values()))))
+        for _ in range(turns):  # each from whichever colour has the most turns then
+            top = max(slots, key=slots.get)
+            if slots[top] < 2 and len(slots) > 1:
+                break
+            slots[top] -= 1
+            slots[dark] = slots.get(dark, 0) + 1
 
-    clusters = {distinct[c][0]: [] for c in slots}
+    clusters = {distinct[c][0]: [] for c in slots if isinstance(distinct[c][0], int)}
     for n, i in enumerate(indexed.tobytes()):
         if i in clusters:
-            clusters[i].append((n % indexed.width, n // indexed.width))
-    total = sum(n for _, _, n in distinct.values())
+            clusters[i].append(n)
+    total = sum(distinct[c][2] for c in slots)
     samples = []
     for color in around(list(slots)):
-        i, rgb, n = distinct[color]
-        points = clusters[i]
-        # The centre itself may belong to another colour. Pick a pixel in the cluster.
+        where, rgb, n = distinct[color]
+        points = [(p % width, p // width) for p in (clusters[where] if isinstance(where, int) else where)]
+        # The centre itself may belong to another colour. Pick a pixel of this one.
         cx, cy = median(x for x, _ in points), median(y for _, y in points)
         x, y = min(points, key=lambda p: (p[0]-cx)**2 + (p[1]-cy)**2)
-        samples.append({"x": (x + .5) / indexed.width, "y": (y + .5) / indexed.height,
-                        "hex": "#" + bytes(rgb).hex(), "hs": list(color[:2]), "v": color[2],
+        samples.append({"x": (x + .5) / width, "y": (y + .5) / height,
+                        "hex": "#" + bytes(rgb).hex(), "hs": list(color[:2]), "v": color[2], "kind": kinds.get(color, "color"),
                         "share": round(n * 100 / total, 1), "slots": slots[color]})
     return samples
 
@@ -187,14 +229,19 @@ class Playback:
         return i
 
     def look(self, offset=0):
-        return self.look_at(self.current(offset) if self.colors else 0)
+        return self.look_at(self.current(offset) if self.colors else 0, vary=True)
 
-    def look_at(self, index):
+    def look_at(self, index, vary=False):
         look = {**self.player.base, "on": True}
         if self.colors:
             look.pop("color_temp_kelvin", None)
             look.pop("effect", None)
             color = self.colors[index]
+            if vary and any(VARY):  # never quite the same twice, so even a long run of one colour lives
+                h, s, v = (*color, 100)[:3]
+                color = [round((h + random.uniform(-VARY[0], VARY[0])) % 360, 1),
+                         round(min(100, max(0, s + random.uniform(-VARY[1], VARY[1]))), 1),
+                         round(min(100, max(0, v + random.uniform(-VARY[2], VARY[2]))), 1)]
             look["hs_color"] = color[:2]
             if len(color) > 2:  # a dark colour on the cover is a dimmer light (never below DIM of the set level)
                 level = look.get("brightness") or 255
