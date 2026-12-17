@@ -461,7 +461,7 @@ class TempoPanel extends HTMLElement {
       const active = Object.values(current).includes(i);
       return el("div", { class: active ? "album-row active" : "album-row" },
         el("div", { class: "album-line" }, el("b", { text: i + 1 }), el("span", { class: "sample", style: "background:" + hex }), hex,
-          share != null ? el("span", { class: "item-sub", text: `${kind === "dark" ? "black, played dim · " : kind === "white" ? "white · " : ""}${Math.round(share)} % of the cover · ${slots} of 8 turns` }) : null),
+          share != null ? el("span", { class: "item-sub", text: `${kind === "dark" ? "black, played dim · " : kind === "white" ? "white · " : kind === "grey" ? "grey, played as a dimmer white · " : ""}${Math.round(share)} % of the cover · ${slots} of 8 turns` }) : null),
         Object.entries(lights).map(([id, value]) => this._albumLight(id, value, current[id] === i)));
     });
     return el("ha-card", { class: "album" },

@@ -6,7 +6,6 @@ import colorsys
 from io import BytesIO
 import logging
 import random
-from statistics import median
 import time
 
 from PIL import Image
@@ -33,69 +32,93 @@ def palette(data: bytes):
         ranked = [(i, colors[i*3:i*3+3], n) for n, i in sorted(indexed.getcolors(), reverse=True)]
         pixels = list(rgb_image.getdata())
     width, height = indexed.size
-    # A colour: tinted, not near-black or near-white (muted browns and skin count). White areas play as a white
-    # turn, black ones as a dim turn of the main colour; mid greys are left out. White and black are counted
-    # pixel by pixel: a thin white title blends into the black around it when the cover is reduced to 12 colours.
+    total = len(pixels)
     tinted = lambda c: max(c) - min(c) >= 0.3 * max(c)
-    vivid = [(i, c, n) for i, c, n in ranked if max(c) > 38 and min(c) < 225 and tinted(c)]
-    whites = [n for n, c in enumerate(pixels) if min(c) >= 190 or (max(c) >= 190 and not tinted(c))]
-    darks = [n for n, c in enumerate(pixels) if max(c) <= 38]
-    distinct = {}  # colour -> [cluster or pixels, rgb, count]; a near-identical colour adds its count to the one kept
-    for i, rgb, n in vivid:
+    clusters = {}
+    for n, i in enumerate(indexed.tobytes()):
+        clusters.setdefault(i, []).append(n)
+    # Colours: tinted clusters, not near-black or near-white (muted browns and skin count). Near-identical ones are
+    # one colour. White and grey play as a white at their own brightness (keeping a faint tint if they have one),
+    # black as a dim turn of the main colour. These are counted pixel by pixel: a thin white title blends into
+    # the black around it when the cover is reduced to 12 colours.
+    groups, kinds = {}, {}  # colour -> [pixels, rgb]
+    for i, rgb, _ in ranked:
+        if max(rgb) <= 38 or min(rgb) >= 225 or not tinted(rgb):
+            continue
         h, s, v = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
         color = (round(h*360, 1), round(s*100, 1), round(v*100, 1))
-        near = min(distinct, key=lambda kept: apart(color, kept), default=None)
+        near = min(groups, key=lambda kept: apart(color, kept), default=None)
         if near is not None and apart(color, near) < 20:
-            distinct[near][2] += n
-        elif len(distinct) < SLOTS:
-            distinct[color] = [i, rgb, n]
-    main = max(distinct, key=lambda c: distinct[c][2], default=None)
-    kinds = {}
-    if len(whites) >= MIN_SHARE * len(pixels) or not (distinct or darks):
-        rgb = [round(sum(pixels[n][k] for n in whites) / len(whites)) for k in range(3)] if whites else [255, 255, 255]
-        h, s, _ = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
-        white = WHITE if s < 0.05 else (round(h*360, 1), round(min(s*100, 20), 1), 100.0)  # keeps a faint tint
-        distinct[white], kinds[white] = [whites or list(range(len(pixels))), rgb, max(len(whites), 1)], "white"
-    if len(darks) >= MIN_SHARE * len(pixels) and (main or kinds):
-        dark = (*(main or next(iter(kinds)))[:2], 0.0)
-        rgb = [round(sum(pixels[n][k] for n in darks) / len(darks)) for k in range(3)]
-        distinct[dark], kinds[dark] = [darks, rgb, len(darks)], "dark"
-    if not distinct:  # all mid grey
-        i, rgb, n = ranked[0]
-        distinct[WHITE], kinds[WHITE] = [i, rgb, n], "white"
-    if len(distinct) == 1:  # one colour only: it plays in a light and a dark shade
-        (color, (i, rgb, n)), = distinct.items()
-        shade = (*color[:2], round(color[2] * 0.5, 1))
-        distinct[shade], kinds[shade] = [i, rgb, n / 3], kinds.get(color, "color")
+            groups[near][0].extend(clusters[i])
+        elif len(groups) < SLOTS:
+            groups[color] = [list(clusters[i]), rgb]
+    neutral = {"white": [], "grey": [], "dark": []}
+    for n, c in enumerate(pixels):
+        if max(c) <= 38:
+            neutral["dark"].append(n)
+        elif min(c) >= 190 or (max(c) >= 190 and not tinted(c)):
+            neutral["white"].append(n)
+        elif not tinted(c):
+            neutral["grey"].append(n)
+    mean = lambda found: [round(sum(pixels[n][k] for n in found) / len(found)) for k in range(3)]
+    for kind in ("white", "grey"):
+        found = neutral[kind]
+        if len(found) >= MIN_SHARE * total:
+            rgb = mean(found)
+            h, s, v = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
+            hue = WHITE[:2] if s < 0.05 else (round(h*360, 1), round(min(s*100, 20), 1))
+            color = (*hue, 100.0 if kind == "white" else round(v*100, 1))
+            groups[color], kinds[color] = [found, rgb], kind
+    main = max(groups, key=lambda c: len(groups[c][0]), default=None)
+    darks = neutral["dark"]
+    if darks and (len(darks) >= MIN_SHARE * total or not groups):
+        dark = (*(main or WHITE)[:2], 0.0)
+        groups[dark], kinds[dark] = [darks, mean(darks)], "dark"
+    if len(groups) == 1:  # one colour only: it plays in a light and a dark shade
+        (color, (found, rgb)), = groups.items()
+        shade = (*color[:2], round(color[2] * 0.5, 1) if color[2] else 50.0)
+        groups[shade], kinds[shade] = [found[: max(1, len(found) // 3)], rgb], kinds.get(color, "color")
     # Black does not crowd the colours out: they share the turns among themselves, then black takes its own
     # (at most MAX_DARK, a mostly black cover would leave the light nearly off) from the colours with the most.
-    dark = next((c for c in distinct if kinds.get(c) == "dark"), None)
-    slots = shares({color: n for color, (_, _, n) in distinct.items() if color != dark})
+    dark = next((c for c in groups if kinds.get(c) == "dark"), None)
+    slots = shares({color: len(found) for color, (found, _) in groups.items() if color != dark})
     if dark:
-        turns = min(MAX_DARK, max(1, round(distinct[dark][2] * SLOTS / sum(d[2] for d in distinct.values()))))
+        turns = min(MAX_DARK, max(1, round(len(groups[dark][0]) * SLOTS / total)))
         for _ in range(turns):  # each from whichever colour has the most turns then
-            top = max(slots, key=slots.get)
-            if slots[top] < 2 and len(slots) > 1:
+            top = max(slots, key=lambda c: (slots[c], -len(groups[c][0])), default=None)  # tie: the smaller colour
+            if top is not None and slots[top] < 2:
                 break
-            slots[top] -= 1
+            if top is not None:
+                slots[top] -= 1
             slots[dark] = slots.get(dark, 0) + 1
 
-    clusters = {distinct[c][0]: [] for c in slots if isinstance(distinct[c][0], int)}
-    for n, i in enumerate(indexed.tobytes()):
-        if i in clusters:
-            clusters[i].append(n)
-    total = sum(distinct[c][2] for c in slots)
     samples = []
     for color in around(list(slots)):
-        where, rgb, n = distinct[color]
-        points = [(p % width, p // width) for p in (clusters[where] if isinstance(where, int) else where)]
-        # The centre itself may belong to another colour. Pick a pixel of this one.
-        cx, cy = median(x for x, _ in points), median(y for _, y in points)
-        x, y = min(points, key=lambda p: (p[0]-cx)**2 + (p[1]-cy)**2)
+        found, rgb = groups[color]
+        x, y = densest(found, width, height)
         samples.append({"x": (x + .5) / width, "y": (y + .5) / height,
                         "hex": "#" + bytes(rgb).hex(), "hs": list(color[:2]), "v": color[2], "kind": kinds.get(color, "color"),
-                        "share": round(n * 100 / total, 1), "slots": slots[color]})
+                        "share": round(len(found) * 100 / total, 1), "slots": slots[color]})
     return samples
+
+
+def densest(found, width, height, r=4):
+    """The pixel of these where they lie thickest (most of them within r pixels): a spot that is clearly this colour."""
+    mask = bytearray(width * height)
+    for n in found:
+        mask[n] = 1
+    sums = [[0] * (width + 1) for _ in range(height + 1)]  # summed-area table
+    for y in range(height):
+        row, above, run = sums[y + 1], sums[y], 0
+        for x in range(width):
+            run += mask[y * width + x]
+            row[x + 1] = above[x + 1] + run
+    def around_(n):
+        x, y = n % width, n // width
+        x0, y0, x1, y1 = max(0, x - r), max(0, y - r), min(width, x + r + 1), min(height, y + r + 1)
+        return sums[y1][x1] - sums[y0][x1] - sums[y1][x0] + sums[y0][x0]
+    best = max(found, key=around_)
+    return best % width, best // width
 
 
 def shares(pixels):

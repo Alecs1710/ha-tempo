@@ -20,8 +20,14 @@ import migration
 
 def cover(first="red"):
     image = Image.new("RGB", (100, 100), "gray")
-    for x, color, width in [(0, (90, 90, 90), 10), (10, (150, 150, 150), 10), (20, first, 25), (45, "blue", 15)]:
+    for x, color, width in [(0, first, 62), (62, "blue", 38)]:
         image.paste(color, (x, 0, x + width, 100))
+    stream = BytesIO()
+    image.save(stream, "PNG")
+    return stream.getvalue()
+
+
+def _png(image):
     stream = BytesIO()
     image.save(stream, "PNG")
     return stream.getvalue()
@@ -34,6 +40,23 @@ class Album(unittest.IsolatedAsyncioTestCase):
             patcher = patch.object(module, "VARY", (0, 0, 0))
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_greys_shares_and_spots(self):
+        # Black and white with grey: grey counts as a dimmer white, shares are of the whole cover, black is capped.
+        image = Image.new("RGB", (100, 100), (10, 10, 10))
+        image.paste((128, 128, 128), (0, 0, 30, 100))
+        image.paste((240, 240, 240), (30, 0, 40, 100))
+        got = {c["kind"]: c for c in album.palette(_png(image))}
+        self.assertEqual({k: (c["share"], c["slots"]) for k, c in got.items()},
+                         {"dark": (60.0, 2), "grey": (30.0, 4), "white": (10.0, 2)})
+        self.assertLess(got["grey"]["v"], 60)
+        # Each spot is where its colour lies thickest: a red block, not the middle of red specks around it.
+        image = Image.new("RGB", (100, 100), (0, 0, 200))
+        image.paste((220, 0, 0), (70, 70, 90, 90))
+        for x in range(0, 60, 12):
+            image.putpixel((x, 5), (220, 0, 0))
+        red, = [c for c in album.palette(_png(image)) if c["hs"][0] < 10]
+        self.assertTrue(0.7 <= red["x"] <= 0.9 and 0.7 <= red["y"] <= 0.9)
 
     def test_turns_vary_a_little(self):
         play = album.Playback(None, None, NS(base={"on": True, "brightness": 200}, direction=1))
@@ -65,7 +88,7 @@ class Album(unittest.IsolatedAsyncioTestCase):
         stream = BytesIO()
         Image.new("RGB", (10, 10), "gray").save(stream, "PNG")
         self.assertEqual([(c["kind"], c["hs"]) for c in album.palette(stream.getvalue())],
-                         [("white", [35, 12]), ("white", [35, 12])])  # grey only: a warm white, light and dim
+                         [("grey", [35, 12]), ("grey", [35, 12])])  # grey only: a warm white, at two levels
         self.assertFalse(effects.fits(album.EFFECT, {"temp": True}))
         self.assertTrue(effects.fits(album.EFFECT, {"color": True}))
 
@@ -199,7 +222,7 @@ class Album(unittest.IsolatedAsyncioTestCase):
             look, duration, fade = await play.next()
             self.assertEqual((look["hs_color"], duration, fade, look["straight"]), ([0, 100], 4, 1, True))
             self.assertEqual(play.look(1)["hs_color"], [240, 100])
-            # Red fills 25 % of the cover and blue 15 %: of 8 turns red plays 5, blue 3, each colour's turns together.
+            # Red fills 62 % of the cover and blue 38 %: of 8 turns red plays 5, blue 3, each colour's turns together.
             self.assertEqual(play.order, [0] * 5 + [1] * 3)
             self.assertEqual([s["slots"] for s in play.samples], [5, 3])
             for _ in range(5):

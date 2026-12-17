@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- **The Album colors tab's numbers add up.** Each colour's share is of the whole cover, and grey now counts: it plays as a white at its own brightness, so a black and white cover moves between white, grey and a dim turn instead of only white and black.
+- **Each spot on the cover is where its colour lies thickest**, not the middle of everywhere it appears.
+- Black takes its turns from the colours with the most, the smaller one on a tie, so the main colour keeps its lead.
+
 ## 1.3.0
 
 - **Album colors always plays at least two colours.** A cover of a single colour plays it in a light and a dark shade.
