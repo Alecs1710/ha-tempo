@@ -157,6 +157,25 @@ def around(colors):
     return order
 
 
+def shuffled(order, last=None):
+    """The same turns in a random order, never one colour twice in a row while another is left
+    (and not starting on the colour the last round ended on)."""
+    ok = lambda o: all(a != b for a, b in zip([last, *o], o))
+    for _ in range(500):  # 8 turns: a fitting order turns up quickly whenever one exists
+        out = random.sample(order, len(order))
+        if ok(out):
+            return out
+    left, out = {n: order.count(n) for n in set(order)}, []  # none exists: the colour with most turns left, apart when it can be
+    while left:
+        n = max(left, key=lambda c: (c != last, left[c], random.random()))
+        out.append(n)
+        last = n
+        left[n] -= 1
+        if not left[n]:
+            del left[n]
+    return out
+
+
 def picture(url):
     """The cover's address without the access token Home Assistant rotates every few minutes (same cover)."""
     if not url or "?" not in url:
@@ -200,9 +219,10 @@ class Covers:
 
 
 class Playback:
-    def __init__(self, hub, source, player):
-        self.hub, self.source, self.player = hub, source, player
+    def __init__(self, hub, source, player, shuffle=False):
+        self.hub, self.source, self.player, self.shuffle = hub, source, player, shuffle
         self.key = None
+        self.samples_seen = None  # the cover's colours as read, to tell a new cover from a reshuffled round
         self.index = 0
         self.samples = []
         self.order = []  # for each turn, which of the cover's colours it plays
@@ -225,13 +245,19 @@ class Playback:
             if (status, key) != self.state():
                 continue
             now = time.monotonic()
-            changed = self.key != (status, key) or self.colors != colors
+            changed = self.key != (status, key) or self.samples_seen != samples
             if changed or now >= self.deadline:
                 break
             await asyncio.sleep(min(0.5, self.deadline - now))
-        self.key, self.colors, self.samples, self.order = (status, key), colors, samples, order
         cycling = status == "playing" and len(colors) > 1
-        self.index = 0 if changed or not cycling else self.index + self.player.direction
+        index = 0 if changed or not cycling else self.index + self.player.direction
+        if self.shuffle and cycling and (changed or index % len(order) == 0):  # a new round in a new order
+            order = shuffled(order, self.order[(index - 1) % len(self.order)] if self.order and not changed else None)
+            colors = [[*samples[n]["hs"], samples[n]["v"]] for n in order]
+        elif self.shuffle and not changed:
+            order, colors = self.order, self.colors
+        self.key, self.colors, self.samples, self.order, self.samples_seen = (status, key), colors, samples, order, samples
+        self.index = index
         # Each colour holds, then a short fade to the next: a fade the whole time shows the bulb's steps.
         duration = max(self.hub.pace, HOLD / self.player.speed) if cycling else 5
         self.deadline = now + duration

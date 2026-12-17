@@ -87,7 +87,7 @@ effect_settings:
     direction:
       selector:
         select:
-          options: [forward, reverse, alternate]
+          options: [forward, reverse, alternate, shuffle]
     spread:
       selector:
         boolean:

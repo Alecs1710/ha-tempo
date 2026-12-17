@@ -173,7 +173,7 @@ def _register_services(hass: HomeAssistant) -> None:
                     real,
                     media_player=call.data.get("media_player"),
                     speed=call.data.get("speed"),
-                    direction=direction if direction in ("forward", "reverse") else None,
+                    direction=direction if direction in ("forward", "reverse", "shuffle") else None,
                 )
 
     hass.services.async_register(DOMAIN, "bond", bond, vol.Schema({vol.Required("entity_id"): entities, vol.Optional("keep"): cv.entity_id, vol.Optional("start"): cv.entity_id, **settings}))
@@ -182,7 +182,7 @@ def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "effect_settings", effect_settings, vol.Schema({
         vol.Required("entity_id"): entities,
         vol.Optional("media_player"): str, vol.Optional("speed"): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=10.0)),
-        vol.Optional("direction"): vol.In(["forward", "reverse", "alternate"]),
+        vol.Optional("direction"): vol.In(["forward", "reverse", "alternate", "shuffle"]),
         vol.Optional("spread"): bool,
     }))
     hass.services.async_register(DOMAIN, "cycle_mode", cycle_mode, vol.Schema({
@@ -396,7 +396,7 @@ async def ws_light_settings(hass, connection, msg):
     vol.Required("type"): "tempo/lights/effect_settings",
     vol.Required("entity_id"): str,
     vol.Optional("media_player"): str, vol.Optional("speed"): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=10.0)),
-    vol.Optional("direction"): vol.In(["forward", "reverse"]),
+    vol.Optional("direction"): vol.In(["forward", "reverse", "shuffle"]),
 })
 @websocket_api.require_admin
 @websocket_api.async_response

@@ -54,7 +54,7 @@ def normalize_settings(d: dict) -> dict:
         "default": d["default"] if d["default"] in bl.CHOICES else "apply",
         "calibration": d["calibration"] if d["calibration"] in cal.METHODS else "ceiling",
         "effect_speed": max(0.1, min(10.0, float(d["effect_speed"] if d["effect_speed"] != "" else 1.0))),
-        "effect_direction": d["effect_direction"] if d["effect_direction"] in ("forward", "reverse", "alternate") else "forward",
+        "effect_direction": d["effect_direction"] if d["effect_direction"] in ("forward", "reverse", "alternate", "shuffle") else "forward",
         "media_player": str(d["media_player"]),
         "effect_spread": bool(d["effect_spread"]),
     }
@@ -513,7 +513,7 @@ class Bond:
         if not only or only == self.players(effect)[:1]:
             self._player = player  # its colour is remembered when the bond leaves this effect
         playing = set(only or self.players(effect))
-        playback = self.playback = album.Playback(self.hub, self.d["media_player"], player) if effect.get("album") else None
+        playback = self.playback = album.Playback(self.hub, self.d["media_player"], player, self.d["effect_direction"] == "shuffle") if effect.get("album") else None
         next_at = time.monotonic()
         while True:
             targets = [e for e in only or self.members if self.hub.plays(e, effect)]

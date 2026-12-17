@@ -640,6 +640,7 @@ class TempoPanel extends HTMLElement {
       { name: "direction", label: "Effect direction", required: true, selector: { select: { mode: "dropdown", options: [
         { value: "forward", label: "Forward" },
         { value: "reverse", label: "Reverse" },
+        { value: "shuffle", label: "Shuffle (Album colors: a new order each round)" },
       ] } } },
     ], data, (v) => { data = v; form.data = v; });
     this._modal(this._name(l.entity_id), form, el("div", { class: "buttons" },
@@ -705,6 +706,7 @@ class TempoPanel extends HTMLElement {
           { value: "forward", label: "Forward" },
           { value: "reverse", label: "Reverse" },
           { value: "alternate", label: "Alternate (opposite per light in independent mode)" },
+          { value: "shuffle", label: "Shuffle (Album colors: a new order each round)" },
         ] } } },
         { name: "effect_spread", label: "Spread in independent mode or Album colors", helper: "Stagger each light along the colour wheel or frames instead of mirroring.", selector: { boolean: {} } },
       ] : []),

@@ -39,6 +39,7 @@ DEFAULT_SETTINGS = {
     # Lights bonds leave alone, and lights that play no Tempo effects (alone or in a bond).
     "no_bonds": [], "no_effects": [],
 }
+DIRECTIONS = ("forward", "reverse", "shuffle")  # shuffle: Album colors plays each round in a new order
 CHOICES = {"bond_keep": ("ask", "newest", "group"), "bond_mode": bl.MODES, "bond_calibration": cal.METHODS, "bond_manual": bl.MANUAL}
 
 
@@ -233,7 +234,7 @@ class Driver:
             speed=self.effect_speed,
             direction=-1 if self.effect_direction == "reverse" else 1,
         )
-        playback = self.playback = album.Playback(self.hub, self.media_player, player) if effect.get("album") else None
+        playback = self.playback = album.Playback(self.hub, self.media_player, player, self.effect_direction == "shuffle") if effect.get("album") else None
         next_at = time.monotonic()
         while True:
             look, t, transition = await playback.next() if playback else player.next()
@@ -379,7 +380,7 @@ class LightHub:
             d.media_player = cfg.get("media_player", "")
             if cfg.get("speed") is not None:
                 d.effect_speed = max(0.1, min(10.0, float(cfg["speed"])))
-            if cfg.get("direction") in ("forward", "reverse"):
+            if cfg.get("direction") in DIRECTIONS:
                 d.effect_direction = cfg["direction"]
         if "known" not in saved:
             # Older versions left calibration behind under the removed light's entity id.
@@ -612,7 +613,7 @@ class LightHub:
             d.effect_speed = max(0.1, min(10.0, float(speed)))
         if media_player is not None:
             d.media_player = media_player
-        if direction in ("forward", "reverse"):
+        if direction in DIRECTIONS:
             d.effect_direction = direction
         if d.effect:
             base = dict(d.effect_base)

@@ -58,6 +58,32 @@ class Album(unittest.IsolatedAsyncioTestCase):
         red, = [c for c in album.palette(_png(image)) if c["hs"][0] < 10]
         self.assertTrue(0.7 <= red["x"] <= 0.9 and 0.7 <= red["y"] <= 0.9)
 
+    def test_shuffled(self):
+        for _ in range(200):
+            order = album.shuffled([0] * 4 + [1] * 2 + [2] + [3], last=0)
+            self.assertEqual(sorted(order), [0] * 4 + [1] * 2 + [2] + [3])  # same turns per colour
+            self.assertNotEqual(order[0], 0)  # not the colour the last round ended on
+            self.assertTrue(all(a != b for a, b in zip(order, order[1:])))  # never twice in a row
+        self.assertEqual(album.shuffled([0] * 7 + [1]).count(0), 7)  # repeats only when nothing else is left
+
+    async def test_shuffle_reorders_each_round(self):
+        state = NS(state="playing", attributes={"entity_picture": "/proxy", "media_title": "A"})
+        hass = NS(states={"media_player.a": state}, async_add_executor_job=asyncio.to_thread)
+        hub = NS(hass=hass, covers=album.Covers(hass), pace=0.5)
+        player = effects.Player(album.EFFECT, {"on": True, "brightness": 100}, speed=2)
+        play = album.Playback(hub, "media_player.a", player, shuffle=True)
+        image = AsyncMock(return_value=(cover(), "image/png"))
+        rounds = []
+        with patch.object(album, "entity", return_value=NS(async_get_media_image=image)):
+            for _ in range(8 * 6):
+                play.deadline = 0
+                await play.next()
+                if play.index % 8 == 0:
+                    rounds.append(list(play.order))
+        self.assertTrue(all(sorted(r) == [0] * 5 + [1] * 3 for r in rounds))
+        self.assertGreater(len({tuple(r) for r in rounds}), 1)
+        image.assert_awaited_once()
+
     def test_turns_vary_a_little(self):
         play = album.Playback(None, None, NS(base={"on": True, "brightness": 200}, direction=1))
         play.key, play.colors, play.order = ("playing", None), [[100, 50, 50]], [0]

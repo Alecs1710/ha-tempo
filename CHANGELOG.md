@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+
+- **Shuffle for Album colors.** A new effect direction, for lights and bonds: each round of the 8 turns plays in a new order, each colour still as often as it fills the cover, never the same colour twice in a row while another is left.
+
 ## 1.3.1
 
 - **The Album colors tab's numbers add up.** Each colour's share is of the whole cover, and grey now counts: it plays as a white at its own brightness, so a black and white cover moves between white, grey and a dim turn instead of only white and black.
