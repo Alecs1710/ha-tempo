@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- **Album colors stays inside the cover's colours.** A fade between two of them goes straight from one to the other, where the light can (xy colour), instead of round the colour wheel: yellow to blue no longer passes through green.
+- **Album colors holds each colour, then changes in a short fade** (8 s per colour at speed 1, 1.5 s fade), instead of fading all the time, which showed the bulb's steps.
+- **Album colors walks through similar colours in turn** and leaves out near-duplicates, so each change is a small one.
+
 ## 1.0.1
 
 - **Companion is imported once it has been removed, not while it is still installed.** Its files stay after it is removed, so whatever you change in Companion until then (a bond, an effect, calibration) comes along. Until then Tempo waits, with a notice under Repairs.

@@ -36,6 +36,26 @@ class Album(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(effects.fits(album.EFFECT, {"temp": True}))
         self.assertTrue(effects.fits(album.EFFECT, {"color": True}))
 
+    def test_palette_steps_and_duplicates(self):
+        # Near-identical reds count once; the order walks to the closest colour each time.
+        self.assertEqual(album.around([[0, 100], [200, 100], [20, 100], [220, 100]]),
+                         [[0, 100], [20, 100], [220, 100], [200, 100]])
+        image = Image.new("RGB", (100, 100), (250, 10, 10))
+        image.paste((235, 20, 25), (0, 0, 50, 100))
+        stream = BytesIO()
+        image.save(stream, "PNG")
+        self.assertEqual(len(album.palette(stream.getvalue())), 1)
+
+    def test_straight_fades(self):
+        import bond_logic as bl
+
+        caps = {"light": True, "color": True, "xy": True}
+        data = bl.command({"on": True, "hs_color": [48, 92], "straight": True}, caps, 1.5)[2]
+        self.assertNotIn("hs_color", data)
+        self.assertAlmostEqual(data["xy_color"][0], 0.4985, places=2)
+        self.assertEqual(bl.command({"on": True, "hs_color": [48, 92]}, caps)[2]["hs_color"], [48, 92])
+        self.assertEqual(bl.command({"on": True, "hs_color": [48, 92], "straight": True}, {**caps, "xy": False})[2]["hs_color"], [48, 92])
+
     async def test_bond_spread(self):
         from test_bonds import bonds
 
@@ -76,10 +96,11 @@ class Album(unittest.IsolatedAsyncioTestCase):
         image = AsyncMock(return_value=(cover(), "image/png"))
         with patch.object(album, "entity", return_value=NS(async_get_media_image=image)):
             look, duration, fade = await play.next()
-            self.assertEqual((look["hs_color"], duration, fade), ([0, 100], 2, 1))
+            self.assertEqual((look["hs_color"], duration, fade, look["straight"]), ([0, 100], 4, 1, True))
             self.assertEqual(play.look(1)["hs_color"], [240, 100])
             play.deadline = 0
-            self.assertEqual((await play.next())[0], play.look())
+            look, duration, fade = await play.next()
+            self.assertEqual((look, duration, fade), (play.look(), 4, 1.5))  # holds, then a short fade
             self.assertEqual(play.look()["hs_color"], [240, 100])
             state.state = "paused"
             await play.next()

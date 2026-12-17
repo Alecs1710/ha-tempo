@@ -11,6 +11,8 @@ from PIL import Image
 
 ID = "album_colors"
 EFFECT = {"id": ID, "name": "Album colors", "lights": "color", "album": True, "frames": []}
+HOLD = 8.0  # seconds on each colour at speed 1
+FADE = 1.5  # seconds from one colour to the next
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -21,8 +23,32 @@ def palette(data: bytes):
         colors = indexed.getpalette()
         ranked = [colors[i*3:i*3+3] for _, i in sorted(indexed.getcolors(), reverse=True)]
     vivid = [c for c in ranked if max(c) > 40 and min(c) < 225 and max(c)-min(c) > 32]
-    return [[round(h*360, 1), round(s*100, 1)] for h, s, _ in
-            (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)[:6])]
+    distinct = []
+    for h, s, _ in (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)):
+        color = [round(h*360, 1), round(s*100, 1)]
+        if not any(apart(color, kept) < 20 for kept in distinct):  # near the same colour: one is enough
+            distinct.append(color)
+        if len(distinct) == 6:
+            break
+    return around(distinct)
+
+
+def apart(a, b):
+    """How different two colours look: hue degrees, weighted by how coloured they are, plus saturation."""
+    hue = abs(a[0] - b[0]) % 360
+    return min(hue, 360 - hue) * min(a[1], b[1]) / 100 + abs(a[1] - b[1]) / 2
+
+
+def around(colors):
+    """The cover's main colour first, then each time the closest one left, so each change is a small step."""
+    if len(colors) < 3:
+        return colors
+    order, left = colors[:1], colors[1:]
+    while left:
+        nearest = min(left, key=lambda c: apart(order[-1], c))
+        order.append(nearest)
+        left.remove(nearest)
+    return order
 
 
 def picture(url):
@@ -96,10 +122,11 @@ class Playback:
         self.key, self.colors = (status, key), colors
         cycling = status == "playing" and len(colors) > 1
         self.index = 0 if changed or not cycling else self.index + self.player.direction
-        duration = max(self.hub.pace, 4 / self.player.speed) if cycling else 5
+        # Each colour holds, then a short fade to the next: a fade the whole time shows the bulb's steps.
+        duration = max(self.hub.pace, HOLD / self.player.speed) if cycling else 5
         self.deadline = now + duration
         self.player.last = self.look()
-        return self.player.last, duration, 1.0 if changed or not cycling else duration
+        return self.player.last, duration, 1.0 if changed or not cycling else min(FADE, duration / 2)
 
     def look(self, offset=0):
         look = {**self.player.base, "on": True}
@@ -108,4 +135,5 @@ class Playback:
             look.pop("effect", None)
             i = self.index + offset if self.key[0] == "playing" else 0
             look["hs_color"] = self.colors[i % len(self.colors)]
+            look["straight"] = True  # fade straight between the cover's colours, not round the colour wheel
         return look

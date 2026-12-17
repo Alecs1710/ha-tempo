@@ -61,6 +61,7 @@ def capabilities(domain: str, attributes: dict) -> dict:
         "light": domain == "light",
         "color": bool(modes & COLOR_MODES),
         "temp": "color_temp" in modes,
+        "xy": "xy" in modes,
         "dim": domain == "light" and bool(modes - {"onoff"}),
         "effects": list(a.get("effect_list") or []),
     }
@@ -72,6 +73,19 @@ def hs_to_kelvin(hs) -> int:
     warm = h <= 70 or h >= 300
     k = 6500 - (s / 100) * 4300 if warm else 4000 + (s / 100) * 2500
     return int(max(2200, min(6500, k)))
+
+
+def hs_to_xy(hs) -> list[float]:
+    """A colour as CIE xy (Home Assistant's conversion), so a fade goes straight to it, not round the colour wheel."""
+    import colorsys
+
+    r, g, b = colorsys.hsv_to_rgb(float(hs[0]) % 360 / 360, max(0.0, min(100.0, float(hs[1]))) / 100, 1)
+    r, g, b = (((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92 for v in (r, g, b))
+    x = r * 0.664511 + g * 0.154324 + b * 0.162028
+    y = r * 0.283881 + g * 0.668433 + b * 0.047685
+    z = r * 0.000088 + g * 0.072310 + b * 0.986039
+    total = x + y + z
+    return [round(x / total, 4), round(y / total, 4)] if total else [0.3227, 0.329]
 
 
 def command(look: dict, caps: dict, transition: float | None = None) -> tuple[str, str, dict]:
@@ -95,7 +109,9 @@ def command(look: dict, caps: dict, transition: float | None = None) -> tuple[st
     if caps.get("dim") and look.get("brightness") is not None:
         data["brightness"] = int(look["brightness"])
     if look.get("hs_color"):
-        if caps.get("color"):
+        if caps.get("color") and look.get("straight") and caps.get("xy"):
+            data["xy_color"] = hs_to_xy(look["hs_color"])
+        elif caps.get("color"):
             data["hs_color"] = list(look["hs_color"])
         elif caps.get("temp"):
             data["color_temp_kelvin"] = hs_to_kelvin(look["hs_color"])

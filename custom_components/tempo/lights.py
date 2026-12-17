@@ -115,6 +115,8 @@ class Driver:
                     changed_any = True
             if not changed_any:
                 return
+            if look.get("straight"):
+                delta["straight"] = True
         else:
             delta = look
         domain, service, data = bl.command(delta, self.caps(), round(transition, 2) if transition else None)
