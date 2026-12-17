@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- **Album colors plays each colour as long as it fills the cover.** A round has 8 turns, shared out by how much of the cover each colour covers: the main colour plays several turns in a row, a small accent once or not at all.
+- **Muted colours count.** Browns and skin tones were taken for grey and left out; any colour with a clear tint now counts, only grey, near-black and near-white are left out.
+- **The Album colors tab shows each colour's share of the cover and its turns.**
+
 ## 1.1.1
 
 - **Album colors changes on covers of a single colour too.** Light and dark shades of one colour now count as different colours, so a cover in browns, say, moves between a dark and a light brown instead of staying on one.

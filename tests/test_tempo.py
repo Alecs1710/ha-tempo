@@ -65,9 +65,14 @@ class Album(unittest.IsolatedAsyncioTestCase):
         image.save(stream, "PNG")
         self.assertEqual(len(album.palette(stream.getvalue())), 2)
 
+    def test_shares(self):
+        self.assertEqual(album.shares({"a": 50, "b": 35, "c": 12, "d": 3}), {"a": 4, "b": 3, "c": 1})
+        self.assertEqual(album.shares({"a": 97, "b": 3}), {"a": 7, "b": 1})  # still two colours
+        self.assertEqual(album.shares({}), {})
+
     def test_dark_colours_dim(self):
         play = album.Playback(None, None, NS(base={"on": True, "brightness": 200}, direction=1))
-        play.key, play.colors = ("playing", None), [[0, 100, 100], [240, 100, 20]]
+        play.key, play.colors, play.order = ("playing", None), [[0, 100, 100], [240, 100, 20]], [0, 1]
         self.assertEqual(play.look()["brightness"], 200)
         self.assertEqual(play.look(1)["brightness"], round(200 * (0.3 + 0.7 * 0.2)))
         self.assertEqual(play.look(1)["hs_color"], [240, 100])
@@ -119,7 +124,7 @@ class Album(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(item["current"], {"light.a": 0, "light.b": int(spread)})
                     for i, sample in enumerate(item["palette"]):
                         for target in bond.members:
-                            look = bond.transform.to_member(bond.playback.look_at(i), target)
+                            look = bond.transform.to_member(bond.playback.look_at(bond.playback.order.index(i)), target)
                             expected = bonds.bl.command(look, hub.driver(target).caps())[2]
                             expected.update(hs_color=look["hs_color"], brightness_pct=round(look["brightness"] * 100 / 255))
                             self.assertEqual(sample["lights"][target], expected)
@@ -161,8 +166,12 @@ class Album(unittest.IsolatedAsyncioTestCase):
             look, duration, fade = await play.next()
             self.assertEqual((look["hs_color"], duration, fade, look["straight"]), ([0, 100], 4, 1, True))
             self.assertEqual(play.look(1)["hs_color"], [240, 100])
-            play.deadline = 0
-            look, duration, fade = await play.next()
+            # Red fills 25 % of the cover and blue 15 %: of 8 turns red plays 5, blue 3, each colour's turns together.
+            self.assertEqual(play.order, [0] * 5 + [1] * 3)
+            self.assertEqual([s["slots"] for s in play.samples], [5, 3])
+            for _ in range(5):
+                play.deadline = 0
+                look, duration, fade = await play.next()
             self.assertEqual((look, duration, fade), (play.look(), 4, 1.5))  # holds, then a short fade
             self.assertEqual(play.look()["hs_color"], [240, 100])
             state.state = "paused"

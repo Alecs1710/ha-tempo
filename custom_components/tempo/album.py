@@ -12,6 +12,7 @@ from PIL import Image
 
 ID = "album_colors"
 EFFECT = {"id": ID, "name": "Album colors", "lights": "color", "album": True, "frames": []}
+SLOTS = 8  # turns in one round of the cover's colours
 HOLD = 8.0  # seconds on each colour at speed 1
 DIM = 0.3  # the darkest cover colour still gives this share of the set brightness
 FADE = 1.5  # seconds from one colour to the next
@@ -23,31 +24,53 @@ def palette(data: bytes):
         image.thumbnail((160, 160))
         indexed = image.convert("RGB").quantize(colors=12)
         colors = indexed.getpalette()
-        ranked = [(i, colors[i*3:i*3+3]) for _, i in sorted(indexed.getcolors(), reverse=True)]
-    vivid = [(i, c) for i, c in ranked if max(c) > 40 and min(c) < 225 and max(c)-min(c) > 32]
-    distinct = {}
-    for i, rgb in vivid or ranked:
+        ranked = [(i, colors[i*3:i*3+3], n) for n, i in sorted(indexed.getcolors(), reverse=True)]
+    # A colour, not grey, near-black or near-white: muted browns and skin count, as long as they are tinted.
+    vivid = [(i, c, n) for i, c, n in ranked if max(c) > 38 and min(c) < 225 and max(c)-min(c) >= 0.3 * max(c)]
+    distinct = {}  # colour -> [cluster, rgb, pixels]; a near-identical colour adds its pixels to the one kept
+    for i, rgb, n in vivid or ranked:
         h, s, v = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
         color = (round(h*360, 1), round(s*100, 1), round(v*100, 1))
-        if not any(apart(color, kept) < 20 for kept in distinct):
-            distinct[color] = i, rgb
-        if len(distinct) == 6:
-            break
+        near = min(distinct, key=lambda kept: apart(color, kept), default=None)
+        if near is not None and apart(color, near) < 20:
+            distinct[near][2] += n
+        elif len(distinct) < SLOTS:
+            distinct[color] = [i, rgb, n]
+    slots = shares({color: n for color, (_, _, n) in distinct.items()})
 
-    clusters = {i: [] for i, _ in distinct.values()}
+    clusters = {distinct[c][0]: [] for c in slots}
     for n, i in enumerate(indexed.tobytes()):
         if i in clusters:
             clusters[i].append((n % indexed.width, n // indexed.width))
+    total = sum(n for _, _, n in distinct.values())
     samples = []
-    for color in around(list(distinct)):
-        i, rgb = distinct[color]
+    for color in around(list(slots)):
+        i, rgb, n = distinct[color]
         points = clusters[i]
         # The centre itself may belong to another colour. Pick a pixel in the cluster.
         cx, cy = median(x for x, _ in points), median(y for _, y in points)
         x, y = min(points, key=lambda p: (p[0]-cx)**2 + (p[1]-cy)**2)
         samples.append({"x": (x + .5) / indexed.width, "y": (y + .5) / indexed.height,
-                        "hex": "#" + bytes(rgb).hex(), "hs": list(color[:2]), "v": color[2]})
+                        "hex": "#" + bytes(rgb).hex(), "hs": list(color[:2]), "v": color[2],
+                        "share": round(n * 100 / total, 1), "slots": slots[color]})
     return samples
+
+
+def shares(pixels):
+    """SLOTS turns shared out by how much of the cover each colour fills (largest remainder): a colour that fills
+    half the cover plays half the time, a small accent once or not at all. Still two colours if the cover has them."""
+    total = sum(pixels.values())
+    if not total:
+        return {}
+    exact = {c: n * SLOTS / total for c, n in pixels.items()}
+    slots = {c: int(q) for c, q in exact.items()}
+    for c in sorted(exact, key=lambda c: exact[c] - slots[c], reverse=True)[:SLOTS - sum(slots.values())]:
+        slots[c] += 1
+    ranked = sorted(pixels, key=pixels.get, reverse=True)
+    if len(ranked) > 1 and not slots[ranked[1]]:
+        slots[ranked[0]] -= 1
+        slots[ranked[1]] = 1
+    return {c: n for c, n in slots.items() if n}
 
 
 def apart(a, b):
@@ -117,6 +140,7 @@ class Playback:
         self.key = None
         self.index = 0
         self.samples = []
+        self.order = []  # for each turn, which of the cover's colours it plays
         self.colors = []
         self.deadline = 0
 
@@ -131,7 +155,8 @@ class Playback:
         while True:
             status, key = self.state()
             samples = await self.hub.covers.read(self.source, key) if status else []
-            colors = [[*c["hs"], c["v"]] for c in samples]
+            order = [n for n, c in enumerate(samples) for _ in range(c.get("slots", 1))]
+            colors = [[*samples[n]["hs"], samples[n]["v"]] for n in order]
             if (status, key) != self.state():
                 continue
             now = time.monotonic()
@@ -139,7 +164,7 @@ class Playback:
             if changed or now >= self.deadline:
                 break
             await asyncio.sleep(min(0.5, self.deadline - now))
-        self.key, self.colors, self.samples = (status, key), colors, samples
+        self.key, self.colors, self.samples, self.order = (status, key), colors, samples, order
         cycling = status == "playing" and len(colors) > 1
         self.index = 0 if changed or not cycling else self.index + self.player.direction
         # Each colour holds, then a short fade to the next: a fade the whole time shows the bulb's steps.
@@ -149,7 +174,17 @@ class Playback:
         return self.player.last, duration, 1.0 if changed or not cycling else min(FADE, duration / 2)
 
     def current(self, offset=0):
-        return (self.index + offset) % len(self.colors) if self.key[0] == "playing" else 0
+        """The turn playing now; each offset (the next light of a spread bond) moves on to the next different colour."""
+        if self.key[0] != "playing":
+            return 0
+        size = len(self.colors)
+        i = self.index % size
+        for _ in range(offset):
+            j = i
+            while self.order[j % size] == self.order[i] and j - i < size:
+                j += 1
+            i = j % size
+        return i
 
     def look(self, offset=0):
         return self.look_at(self.current(offset) if self.colors else 0)
@@ -179,9 +214,9 @@ class Playback:
             if not samples or target in self.hub.calibrating:
                 continue
             caps = self.hub.driver(target).caps()
-            current[target] = self.current(offset if bond and bond.d["effect_spread"] else 0)
+            current[target] = self.order[self.current(offset if bond and bond.d["effect_spread"] else 0)]
             for i, entry in enumerate(palette):
-                look = self.look_at(i)
+                look = self.look_at(self.order.index(i))
                 if bond:
                     look = bond.transform.to_member(look, target)
                 data = command(look, caps)[2]
@@ -190,7 +225,7 @@ class Playback:
                 entry["lights"][target] = {**data, "hs_color": look["hs_color"]}
         return {"source": self.source, "title": attrs.get("media_title"), "artist": attrs.get("media_artist"),
                 "cover": attrs.get("entity_picture"), "bond_id": bond.id if bond else None,
-                "targets": targets, "index": self.current() if samples else None, "current": current, "palette": palette}
+                "targets": targets, "index": self.order[self.current()] if samples else None, "current": current, "palette": palette}
 
 
 def inspect(hub, bonds):
