@@ -16,7 +16,7 @@ const MDI = {
   refresh: "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z",
 };
 const EDITOR_TABS = { effect: "lights", bond: "lights" };
-const TABS = [["lights", "Lights", MDI.bond]];
+const TABS = [["lights", "Lights", MDI.bond], ["album", "Album colors", MDI.effect]];
 const BOND_MODES = [["mirror", "Mirror: all at once"], ["wave", "Wave: one after another"], ["random", "Random delay: each at its own moment"], ["independent", "Independent: effects run separately on each"]];
 const BOND_MANUAL = [["ask", "Ask (phone notification and here)"], ["apply", "Apply it to all"], ["keep", "Keep it until the bond changes"], ["snap", "Undo it (back to the bond)"], ["leave", "That light leaves the bond"]];
 const CALIBRATIONS = [["ceiling", "Ceiling: as vivid as the best"], ["average", "Average"], ["floor", "Floor: as the weakest, all match"], ["none", "None: same values to all"]];
@@ -32,6 +32,18 @@ const fmtWhen = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "m
 const slug = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 60);
 const STYLE = `
 :host{display:block;height:100%;--c-surface:var(--ha-card-background,var(--card-background-color,#fff));--c-outline:var(--outline-color,var(--divider-color));--c-radius:var(--ha-card-border-radius,12px);--c-tint:color-mix(in srgb,var(--primary-text-color) 6%,transparent)}
+.album{overflow-wrap:anywhere}
+.album-grid{display:grid;grid-template-columns:minmax(0, 38%) minmax(0, 1fr);gap:20px;align-items:start}
+.cover{position:relative;margin:10px}
+.cover img{display:block;width:100%;border-radius:var(--c-radius)}
+.marker,.sample{display:inline-grid;place-items:center;flex:none;border-radius:50%;width:24px;height:24px;border:1px solid var(--c-outline)}
+.marker{position:absolute;transform:translate(-50%,-50%);border:2px solid white;box-shadow:0 1px 5px #0009;font-weight:bold}
+.album-row{padding:10px;border-radius:var(--c-radius);border:1px solid transparent}
+.album-row.active{border-color:var(--primary-color);background:var(--c-tint)}
+.album-line{display:flex;align-items:center;gap:10px}
+.album-line+.album-line{margin-top:8px}
+.album-line strong{margin-left:auto;color:var(--primary-color);font-size:13px}
+@media(max-width:640px){.album-grid{grid-template-columns:minmax(0,1fr);gap:8px}}
 .toolbar-icons{display:flex;align-items:center}
 .alert-action{margin-top:8px}
 .kv{border-top:1px solid var(--divider-color)}
@@ -205,6 +217,7 @@ class TempoPanel extends HTMLElement {
     } catch { /* older Home Assistant: the Bonds tab refreshes when opened */ }
   }
   disconnectedCallback() {
+    clearTimeout(this._albumTimer);
     window.removeEventListener("popstate", this._onPop);
     this._dialogs.disconnect();
   }
@@ -212,6 +225,7 @@ class TempoPanel extends HTMLElement {
     this._dialogs.connect();
     window.addEventListener("popstate", this._onPop);
     if (this._waiting) this._waitForHa();
+    if (this._tab === "album") this._renderBody();
   }
 
   // Home Assistant rejects with plain objects, {code, message} or (connection lost) {error: {code, message}}:
@@ -280,6 +294,7 @@ class TempoPanel extends HTMLElement {
 
   async _renderBody() {
     const body = this._body;
+    clearTimeout(this._albumTimer);
     clearTimeout(this._retry);
     this._waiting = false;
     this._bannerBox = el("div");
@@ -290,6 +305,7 @@ class TempoPanel extends HTMLElement {
       if (this._editing?.kind === "bond") await this._bondEditor(view);
       else if (this._editing?.kind === "effect") this._effectEditor(view);
       else if (this._editing?.kind === "calibrate") this._calibrationEditor(view);
+      else if (this._tab === "album") await this._albumPage(view);
       else await this._lightsPage(view);
     } catch (e) {
       if (this._view !== view) return; // a newer draw has replaced this one
@@ -415,6 +431,58 @@ class TempoPanel extends HTMLElement {
     return `on${pct}${fx ? ` · ${fx}` : ""}`;
   }
   _tempoOf(info, entityId) { return info.lights.find((l) => l.entity_id === entityId)?.tempo || entityId; }
+
+  async _albumPage(view) {
+    try {
+      const items = await this.ws({ type: "tempo/album/inspect" });
+      if (view !== this._view) return;
+      const snapshot = JSON.stringify(items);
+      if (snapshot !== view.albumSnapshot) {
+        view.replaceChildren(...(items.length ? items.map((item) => this._albumCard(item))
+          : [this._alert("info", "No lights are playing Album colors.")]));
+        view.albumSnapshot = snapshot;
+      }
+    } catch (e) {
+      view.albumSnapshot = null;
+      view.replaceChildren(this._alert("error", e.message));
+    } finally {
+      if (this.isConnected && this._view === view) this._albumTimer = setTimeout(() => this._albumPage(view), 2000);
+    }
+  }
+
+  _albumCard(item) {
+    const { cover, palette, current, targets } = item;
+    const markers = palette.map(({ x, y, hex }, i) => {
+      const [r, g, b] = hex.slice(1).match(/../g).map((v) => parseInt(v, 16));
+      const ink = r * .299 + g * .587 + b * .114 > 145 ? "black" : "white";
+      return el("span", { class: "marker", style: `left:${x*100}%;top:${y*100}%;background:${hex};color:${ink}`, text: i + 1 });
+    });
+    const rows = palette.map(({ hex, lights }, i) => {
+      const active = Object.values(current).includes(i);
+      return el("div", { class: active ? "album-row active" : "album-row" },
+        el("div", { class: "album-line" }, el("b", { text: i + 1 }), el("span", { class: "sample", style: "background:" + hex }), hex),
+        Object.entries(lights).map(([id, value]) => this._albumLight(id, value, current[id] === i)));
+    });
+    return el("ha-card", { class: "album" },
+      el("div", { class: "card-header" }, el("h2", { text: [item.title, item.artist].filter(Boolean).join(" · ") || "Album colors" })),
+      el("p", { class: "intro", text: [item.source, ...targets].filter(Boolean).map((id) => this._name(id)).join(" · ") }),
+      el("div", { class: "card-content album-grid" },
+        cover ? el("div", { class: "cover" }, el("img", { src: cover, alt: "Album cover" }), markers) : "No cover available.",
+        el("div", {}, rows.length ? rows : "Waiting for album colours.")));
+  }
+
+  _albumLight(id, { hs_color: [h, s], xy_color, brightness, brightness_pct }, active) {
+    // Convert HSV to CSS HSL at the light's brightness.
+    const v = (brightness ?? 255) / 255, l = v * (1 - s / 200);
+    const saturation = l === 0 || l === 1 ? 0 : (v - l) / Math.min(l, 1 - l);
+    const color = `hsl(${h},${saturation*100}%,${l*100}%)`;
+    const parts = [`hs ${Math.round(h)}°, ${Math.round(s)}%`];
+    if (xy_color) parts.push("xy " + xy_color.map((x) => x.toFixed(3)).join(", "));
+    if (brightness_pct != null) parts.push(`${brightness_pct} %`);
+    return el("div", { class: "album-line" }, el("span", { class: "sample", style: "background:" + color }),
+      el("div", { class: "item-text" }, this._name(id), el("div", { class: "item-sub", text: parts.join(" · ") })),
+      active ? el("strong", { text: "Now" }) : null);
+  }
 
   async _lightsPage(view) {
     const info = await this.ws({ type: "tempo/lights" });

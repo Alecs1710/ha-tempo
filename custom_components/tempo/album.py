@@ -5,6 +5,7 @@ import asyncio
 import colorsys
 from io import BytesIO
 import logging
+from statistics import median
 import time
 
 from PIL import Image
@@ -22,16 +23,31 @@ def palette(data: bytes):
         image.thumbnail((160, 160))
         indexed = image.convert("RGB").quantize(colors=12)
         colors = indexed.getpalette()
-        ranked = [colors[i*3:i*3+3] for _, i in sorted(indexed.getcolors(), reverse=True)]
-    vivid = [c for c in ranked if max(c) > 40 and min(c) < 225 and max(c)-min(c) > 32]
-    distinct = []
-    for h, s, v in (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)):
-        color = [round(h*360, 1), round(s*100, 1), round(v*100, 1)]
-        if not any(apart(color, kept) < 20 for kept in distinct):  # near the same colour: one is enough
-            distinct.append(color)
+        ranked = [(i, colors[i*3:i*3+3]) for _, i in sorted(indexed.getcolors(), reverse=True)]
+    vivid = [(i, c) for i, c in ranked if max(c) > 40 and min(c) < 225 and max(c)-min(c) > 32]
+    distinct = {}
+    for i, rgb in vivid or ranked:
+        h, s, v = colorsys.rgb_to_hsv(*(v/255 for v in rgb))
+        color = (round(h*360, 1), round(s*100, 1), round(v*100, 1))
+        if not any(apart(color, kept) < 20 for kept in distinct):
+            distinct[color] = i, rgb
         if len(distinct) == 6:
             break
-    return around(distinct)
+
+    clusters = {i: [] for i, _ in distinct.values()}
+    for n, i in enumerate(indexed.tobytes()):
+        if i in clusters:
+            clusters[i].append((n % indexed.width, n // indexed.width))
+    samples = []
+    for color in around(list(distinct)):
+        i, rgb = distinct[color]
+        points = clusters[i]
+        # The centre itself may belong to another colour. Pick a pixel in the cluster.
+        cx, cy = median(x for x, _ in points), median(y for _, y in points)
+        x, y = min(points, key=lambda p: (p[0]-cx)**2 + (p[1]-cy)**2)
+        samples.append({"x": (x + .5) / indexed.width, "y": (y + .5) / indexed.height,
+                        "hex": "#" + bytes(rgb).hex(), "hs": list(color[:2]), "v": color[2]})
+    return samples
 
 
 def apart(a, b):
@@ -99,6 +115,7 @@ class Playback:
         self.hub, self.source, self.player = hub, source, player
         self.key = None
         self.index = 0
+        self.samples = []
         self.colors = []
         self.deadline = 0
 
@@ -112,7 +129,8 @@ class Playback:
     async def next(self):
         while True:
             status, key = self.state()
-            colors = await self.hub.covers.read(self.source, key) if status else []
+            samples = await self.hub.covers.read(self.source, key) if status else []
+            colors = [[*c["hs"], c["v"]] for c in samples]
             if (status, key) != self.state():
                 continue
             now = time.monotonic()
@@ -120,7 +138,7 @@ class Playback:
             if changed or now >= self.deadline:
                 break
             await asyncio.sleep(min(0.5, self.deadline - now))
-        self.key, self.colors = (status, key), colors
+        self.key, self.colors, self.samples = (status, key), colors, samples
         cycling = status == "playing" and len(colors) > 1
         self.index = 0 if changed or not cycling else self.index + self.player.direction
         # Each colour holds, then a short fade to the next: a fade the whole time shows the bulb's steps.
@@ -129,16 +147,52 @@ class Playback:
         self.player.last = self.look()
         return self.player.last, duration, 1.0 if changed or not cycling else min(FADE, duration / 2)
 
+    def current(self, offset=0):
+        return (self.index + offset) % len(self.colors) if self.key[0] == "playing" else 0
+
     def look(self, offset=0):
+        return self.look_at(self.current(offset) if self.colors else 0)
+
+    def look_at(self, index):
         look = {**self.player.base, "on": True}
         if self.colors:
             look.pop("color_temp_kelvin", None)
             look.pop("effect", None)
-            i = self.index + offset if self.key[0] == "playing" else 0
-            color = self.colors[i % len(self.colors)]
+            color = self.colors[index]
             look["hs_color"] = color[:2]
             if len(color) > 2:  # a dark colour on the cover is a dimmer light (never below DIM of the set level)
                 level = look.get("brightness") or 255
                 look["brightness"] = max(1, round(level * (DIM + (1 - DIM) * color[2] / 100)))
             look["straight"] = True  # fade straight between the cover's colours, not round the colour wheel
         return look
+
+    def inspect(self, targets, bond=None):
+        from .bond_logic import command
+
+        state = self.hub.hass.states.get(self.source)
+        attrs = state.attributes if state else {}
+        samples = self.samples if self.key == self.state() else []
+        current = {}
+        palette = [{**sample, "lights": {}} for sample in samples]
+        for offset, target in enumerate(targets):
+            if not samples or target in self.hub.calibrating:
+                continue
+            caps = self.hub.driver(target).caps()
+            current[target] = self.current(offset if bond and bond.d["effect_spread"] else 0)
+            for i, entry in enumerate(palette):
+                look = self.look_at(i)
+                if bond:
+                    look = bond.transform.to_member(look, target)
+                data = command(look, caps)[2]
+                if "brightness" in data:
+                    data["brightness_pct"] = round(data["brightness"] * 100 / 255)
+                entry["lights"][target] = {**data, "hs_color": look["hs_color"]}
+        return {"source": self.source, "title": attrs.get("media_title"), "artist": attrs.get("media_artist"),
+                "cover": attrs.get("entity_picture"), "bond_id": bond.id if bond else None,
+                "targets": targets, "index": self.current() if samples else None, "current": current, "palette": palette}
+
+
+def inspect(hub, bonds):
+    items = [d.playback.inspect([e]) for e, d in hub.drivers.items() if d.playback and d._fx and not d._fx.done()]
+    items.extend(b.playback.inspect(b.players(EFFECT), b) for b in bonds if b.playback and any(not t.done() for t in b._fx))
+    return items

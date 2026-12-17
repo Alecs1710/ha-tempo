@@ -63,6 +63,7 @@ class Driver:
         self.media_player = ""
         self.effect_direction: str = "forward"
         self._player: fx.Player | None = None
+        self.playback: album.Playback | None = None
         self._fx: asyncio.Task | None = None
 
     def caps(self) -> dict:
@@ -216,6 +217,7 @@ class Driver:
         if self._fx and not self._fx.done():
             self._fx.cancel()
         self._fx = None
+        self.playback = None
         if self.effect:
             if self._player is not None:
                 self.modes[self.effect] = self._player.color_now()
@@ -231,7 +233,7 @@ class Driver:
             speed=self.effect_speed,
             direction=-1 if self.effect_direction == "reverse" else 1,
         )
-        playback = album.Playback(self.hub, self.media_player, player) if effect.get("album") else None
+        playback = self.playback = album.Playback(self.hub, self.media_player, player) if effect.get("album") else None
         next_at = time.monotonic()
         while True:
             look, t, transition = await playback.next() if playback else player.next()

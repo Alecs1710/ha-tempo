@@ -312,3 +312,31 @@ test("Album colors remembers a solo or bonded media player", async () => {
   change(form, { media_player: "media_player.c" });
   assert.equal(calls.at(-1).settings.media_player, "media_player.c");
 });
+
+test("Album colors marks the cover, shows light values and stops polling on exit", async () => {
+  let poll;
+  const p = await panel({ setTimeout: (fn, ms) => { if (ms === 2000) poll = fn; return fn; }, clearTimeout: (fn) => { if (fn === poll) poll = null; } });
+  const light = { hs_color: [231, 79], xy_color: [.153, .089], brightness: 112, brightness_pct: 44 };
+  const sample = { hex: "#0000ff", x: .75, y: .5, lights: { "light.a": light } };
+  let items = [{ source: "media_player.a", targets: ["light.a"], cover: "/proxy", index: 1, current: { "light.a": 1 },
+    palette: [{ ...sample, x: .25, hex: "#ff0000" }, sample] }];
+  p._hass.callWS = async ({ type }) => {
+    assert.equal(type, "tempo/album/inspect");
+    return items;
+  };
+  p.route = { prefix: "/tempo", path: "/album" };
+  await assertDrawn(p);
+  const nodes = [...p._body.all()];
+  const markers = nodes.filter((n) => n.className === "marker");
+  assert.deepEqual(markers.map((n) => n.text), ["1", "2"]);
+  assert.match(markers[1].attrs.style, /left:75%;top:50%;background:#0000ff/);
+  const rows = nodes.filter((n) => n.className?.startsWith("album-row"));
+  assert.equal(rows.length, 2);
+  assert.doesNotMatch(rows[0].text, /Now/);
+  assert.match(rows[1].text, /#0000ff.*light.a.*hs 231°, 79% · xy 0.153, 0.089 · 44 %.*Now/);
+  items = [];
+  await poll();
+  assert.match(p._body.text, /No lights are playing/);
+  p.disconnectedCallback();
+  assert.equal(poll, null);
+});

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- **See where Album colors finds each colour.** The new tab marks the spots on the cover and shows the colour and brightness sent to each light, including any calibration. It highlights the colours playing now.
+
 ## 1.0.3
 
 - **Album colors dims on dark colours (trial).** A dark colour on the cover is a dimmer light, never below 30 % of the brightness you set; bright colours keep it.

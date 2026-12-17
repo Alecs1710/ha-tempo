@@ -29,12 +29,24 @@ def cover(first="red"):
 
 class Album(unittest.IsolatedAsyncioTestCase):
     def test_prominence_and_fallback(self):
-        self.assertEqual(album.palette(cover()), [[0, 100, 100], [240, 100, 100]])
+        self.assertEqual([[*c["hs"], c["v"]] for c in album.palette(cover())], [[0, 100, 100], [240, 100, 100]])
         stream = BytesIO()
         Image.new("RGB", (10, 10), "gray").save(stream, "PNG")
-        self.assertEqual([c[:2] for c in album.palette(stream.getvalue())], [[0, 0]])
+        self.assertEqual([c["hs"] for c in album.palette(stream.getvalue())], [[0, 0]])
         self.assertFalse(effects.fits(album.EFFECT, {"temp": True}))
         self.assertTrue(effects.fits(album.EFFECT, {"color": True}))
+
+    def test_cover_points(self):
+        image = Image.new("RGB", (100, 60), "red")
+        image.paste("blue", (50, 0, 100, 60))
+        stream = BytesIO()
+        image.save(stream, "PNG")
+        samples = {c["hex"]: c for c in album.palette(stream.getvalue())}
+        self.assertLess(samples["#ff0000"]["x"], .5)
+        self.assertGreater(samples["#0000ff"]["x"], .5)
+        for color, c in samples.items():
+            pixel = image.getpixel((int(c["x"] * image.width), int(c["y"] * image.height)))
+            self.assertEqual(color, "#" + bytes(pixel).hex())
 
     def test_palette_steps_and_duplicates(self):
         # Near-identical reds count once; the order walks to the closest colour each time.
@@ -65,11 +77,16 @@ class Album(unittest.IsolatedAsyncioTestCase):
 
     async def test_bond_spread(self):
         from test_bonds import bonds
+        from test_lights import AB
 
         state = NS(state="playing", attributes={"entity_picture": "/proxy"})
         hass = NS(states={"media_player.a": state}, async_add_executor_job=asyncio.to_thread,
                   loop=asyncio.get_running_loop())
         hub = NS(hass=hass, covers=bonds.album.Covers(hass), pace=0.5, plays=lambda *_: True)
+        hub.calibration = bonds.cal.Calibration([AB])
+        hub.calibrating = set()
+        hub.drivers = {}
+        hub.driver = lambda e: NS(caps=lambda: {"light": True, "dim": True, "color": True, "xy": e == "light.b"})
         bond = bonds.Bond(NS(hass=hass, hub=hub), "pair", {
             "members": ["light.a", "light.b"], "settings": {"media_player": "media_player.a"}})
         image = AsyncMock(return_value=(cover(), "image/png"))
@@ -86,12 +103,44 @@ class Album(unittest.IsolatedAsyncioTestCase):
 
                 bond._send = send
                 task = asyncio.create_task(bond._play(album.EFFECT, None))
+                bond._fx = [task]
                 try:
                     await asyncio.wait_for(ready.wait(), 2)
                     self.assertEqual(sent["light.a"] != sent["light.b"], spread)
+                    item, = bonds.album.inspect(hub, [bond])
+                    self.assertEqual((item["source"], item["cover"], item["index"]), ("media_player.a", "/proxy", 0))
+                    self.assertEqual(item["current"], {"light.a": 0, "light.b": int(spread)})
+                    for i, sample in enumerate(item["palette"]):
+                        for target in bond.members:
+                            look = bond.transform.to_member(bond.playback.look_at(i), target)
+                            expected = bonds.bl.command(look, hub.driver(target).caps())[2]
+                            expected.update(hs_color=look["hs_color"], brightness_pct=round(look["brightness"] * 100 / 255))
+                            self.assertEqual(sample["lights"][target], expected)
+                    self.assertNotEqual(item["palette"][0]["lights"]["light.b"]["hs_color"], [0, 100])
                 finally:
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
+
+    async def test_solo_inspection_while_paused(self):
+        from test_bonds import bonds
+
+        attrs = {"media_title": "A", "media_artist": "B", "entity_picture": "/proxy?token=old"}
+        hass = NS(states={"media_player.a": NS(state="paused", attributes=attrs)})
+        hub = NS(hass=hass, covers=NS(read=AsyncMock(return_value=album.palette(cover()))), pace=.5, calibrating=set())
+        play = bonds.album.Playback(hub, "media_player.a", effects.Player(album.EFFECT, {"brightness": 112}))
+        driver = NS(playback=play, _fx=asyncio.current_task(), caps=lambda: {"light": True, "dim": True, "color": True})
+        hub.drivers = {"light.a": driver}
+        hub.driver = hub.drivers.get
+        await play.next()
+        attrs["entity_picture"] = "/proxy?token=new"
+        item, = bonds.album.inspect(hub, [])
+        self.assertEqual((item["title"], item["artist"], item["cover"]), ("A", "B", "/proxy?token=new"))
+        self.assertEqual(item["current"], {"light.a": 0})
+        self.assertEqual(item["palette"][1]["lights"]["light.a"],
+                         {"hs_color": [240, 100], "brightness": 112, "brightness_pct": 44})
+        self.assertEqual(play.look()["hs_color"], [0, 100])
+        driver.playback = None
+        self.assertEqual(bonds.album.inspect(hub, []), [])
 
     async def test_playback(self):
         state = NS(state="playing", attributes={"entity_picture": "/proxy", "media_title": "A"})

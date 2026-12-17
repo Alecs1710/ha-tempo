@@ -8,7 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_integration
 
-from . import migration, rigo
+from . import album, migration, rigo
 from .bonds import BondError, BondManager
 from .lights import LightHub
 from .const import BASE_FOLDER, DOMAIN, PANEL_ELEMENT, PANEL_URL_PATH, STATIC_URL
@@ -73,7 +73,7 @@ def _register_commands(hass: HomeAssistant) -> None:
         return
     hass.data[f"{DOMAIN}_commands"] = True
     rigo.register_ws_commands(hass,
-        ws_lights, ws_archive_import, ws_archive_delete, ws_bond_create, ws_bond_leave, ws_bond_settings, ws_bond_answer,
+        ws_lights, ws_album_inspect, ws_archive_import, ws_archive_delete, ws_bond_create, ws_bond_leave, ws_bond_settings, ws_bond_answer,
         ws_effect_save, ws_effect_delete, ws_effect_try, ws_calibration_show, ws_calibration_save, ws_calibration_pair, ws_calibration_done,
         ws_light_settings, ws_light_effect_settings,
     )
@@ -217,6 +217,14 @@ def _lights_info(hass) -> dict:
             for real, w in wrappers.items()
         ],
     }
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tempo/album/inspect"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_album_inspect(hass, connection, msg):
+    tempo = _tempo(hass)
+    connection.send_result(msg["id"], album.inspect(tempo.lights, tempo.bonds.bonds.values()))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "tempo/lights"})

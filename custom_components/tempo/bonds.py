@@ -323,6 +323,7 @@ class Bond:
         self.effect: str | None = saved.get("effect")
         self.modes: dict[str, dict] = dict(saved.get("modes") or {})  # the colour each mode had last ("": none)
         self._player: fx.Player | None = None
+        self.playback: album.Playback | None = None
         self._kept: dict[str, dict] = {}
         self._pending: dict[str, Callable] = {}
         self._propagation: asyncio.Task | None = None
@@ -460,6 +461,7 @@ class Bond:
         for t in self._fx:
             t.cancel()
         self._fx = []
+        self.playback = None
         self.frames = {}
         for h in self._later:
             h.cancel()
@@ -511,7 +513,7 @@ class Bond:
         if not only or only == self.players(effect)[:1]:
             self._player = player  # its colour is remembered when the bond leaves this effect
         playing = set(only or self.players(effect))
-        playback = album.Playback(self.hub, self.d["media_player"], player) if effect.get("album") else None
+        playback = self.playback = album.Playback(self.hub, self.d["media_player"], player) if effect.get("album") else None
         next_at = time.monotonic()
         while True:
             targets = [e for e in only or self.members if self.hub.plays(e, effect)]
