@@ -1,0 +1,97 @@
+bond:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          domain: [light, switch, input_boolean, fan, siren, humidifier, number, input_number, select, input_select, cover]
+    keep:
+      selector:
+        entity:
+    start:
+      selector:
+        entity:
+    mode:
+      selector:
+        select:
+          options: [mirror, wave, random, independent]
+    calibration:
+      selector:
+        select:
+          options: [ceiling, average, floor, none]
+unbond:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    restore:
+      default: true
+      selector:
+        boolean:
+bond_settings:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    mode:
+      selector:
+        select:
+          options: [mirror, wave, random, independent]
+    delay:
+      selector:
+        number: {min: 0, max: 30, step: 0.1, unit_of_measurement: s}
+    calibration:
+      selector:
+        select:
+          options: [ceiling, average, floor, none]
+    manual:
+      selector:
+        select:
+          options: [apply, ask, keep, snap, leave]
+cycle_mode:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          domain: light
+    direction:
+      default: next
+      selector:
+        select:
+          options: [next, previous]
+    include_native:
+      default: true
+      selector:
+        boolean:
+    modes:
+      selector:
+        object:
+effect_settings:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+          domain: light
+    speed:
+      selector:
+        number: {min: 0.1, max: 10, step: 0.1, unit_of_measurement: "×"}
+    direction:
+      selector:
+        select:
+          options: [forward, reverse, alternate]
+    spread:
+      selector:
+        boolean:
+    media_player:
+      selector:
+        entity:
+          domain: media_player

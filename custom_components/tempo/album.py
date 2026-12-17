@@ -1,0 +1,102 @@
+"""Album colors. One cover cache per hub and one playback clock per effect."""
+from __future__ import annotations
+
+import asyncio
+import colorsys
+from io import BytesIO
+import logging
+import time
+
+from PIL import Image
+
+ID = "album_colors"
+EFFECT = {"id": ID, "name": "Album colors", "lights": "color", "album": True, "frames": []}
+_LOGGER = logging.getLogger(__name__)
+
+
+def palette(data: bytes):
+    with Image.open(BytesIO(data)) as image:
+        image.thumbnail((160, 160))
+        indexed = image.convert("RGB").quantize(colors=12)
+        colors = indexed.getpalette()
+        ranked = [colors[i*3:i*3+3] for _, i in sorted(indexed.getcolors(), reverse=True)]
+    vivid = [c for c in ranked if max(c) > 40 and min(c) < 225 and max(c)-min(c) > 32]
+    return [[round(h*360, 1), round(s*100, 1)] for h, s, _ in
+            (colorsys.rgb_to_hsv(*(v/255 for v in c)) for c in (vivid or ranked)[:6])]
+
+
+def entity(hass, source):
+    from homeassistant.components.media_player import DATA_COMPONENT
+
+    component = hass.data.get(DATA_COMPONENT)
+    return component.get_entity(source) if component else None
+
+
+class Covers:
+    def __init__(self, hass):
+        self.hass = hass
+        self.cache = {}
+        self.locks = {}
+
+    async def read(self, source, key):
+        async with self.locks.setdefault(source, asyncio.Lock()):
+            now = time.monotonic()
+            cached = self.cache.get(source)
+            if cached and cached[0] == key and now < cached[1]:
+                return cached[2]
+            colors = []
+            try:
+                player = entity(self.hass, source)
+                if player:
+                    async with asyncio.timeout(10):
+                        data, _ = await player.async_get_media_image()
+                    if data:
+                        colors = await self.hass.async_add_executor_job(palette, data)
+            except Exception:
+                _LOGGER.debug("Could not read album cover for %s", source, exc_info=True)
+            self.cache[source] = key, now + (300 if colors else 5), colors
+            return colors
+
+
+class Playback:
+    def __init__(self, hub, source, player):
+        self.hub, self.source, self.player = hub, source, player
+        self.key = None
+        self.index = 0
+        self.colors = []
+        self.deadline = 0
+
+    def state(self):
+        state = self.hub.hass.states.get(self.source) if self.source else None
+        if not state or state.state not in ("playing", "paused"):
+            return None, None
+        a = state.attributes
+        return state.state, (a.get("entity_picture"), a.get("media_title"), a.get("media_content_id"))
+
+    async def next(self):
+        while True:
+            status, key = self.state()
+            colors = await self.hub.covers.read(self.source, key) if status else []
+            if (status, key) != self.state():
+                continue
+            now = time.monotonic()
+            changed = self.key != (status, key) or self.colors != colors
+            if changed or now >= self.deadline:
+                break
+            await asyncio.sleep(min(0.5, self.deadline - now))
+        self.key, self.colors = (status, key), colors
+        cycling = status == "playing" and len(colors) > 1
+        self.index = 0 if changed or not cycling else self.index + self.player.direction
+        duration = max(self.hub.pace, 4 / self.player.speed) if cycling else 5
+        self.deadline = now + duration
+        self.player.last = self.look()
+        return self.player.last, duration, 1.0 if changed or not cycling else duration
+
+    def look(self, offset=0):
+        look = {**self.player.base, "on": True}
+        if self.colors:
+            look.pop("color_temp_kelvin", None)
+            look.pop("effect", None)
+            i = self.index + offset if self.key[0] == "playing" else 0
+            look["hs_color"] = self.colors[i % len(self.colors)]
+        return look

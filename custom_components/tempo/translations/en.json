@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tempo",
+        "description": "Add the Tempo panel, wrapper lights, bonds and effects."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Tempo is already set up."
+    }
+  },
+  "services": {
+    "bond": {
+      "name": "Bond",
+      "description": "Bond entities of one kind so they change together. Ones already bonded bring their bond along (bonds merge).",
+      "fields": {
+        "entity_id": {
+          "name": "Entities",
+          "description": "Two or more, or one to join the bond of another."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Mirror, wave, random delay or independent."
+        },
+        "calibration": {
+          "name": "Calibration",
+          "description": "Lights: ceiling (as vivid as the best), average, floor (as the weakest) or none."
+        },
+        "keep": {
+          "name": "Keep the mode of",
+          "description": "The bond takes this entity's look and effect (or its bond's). By default: the bond's."
+        },
+        "start": {
+          "name": "Started from",
+          "description": "Without keep: the entity you started bonding from, so the setting (keep the newest or the group's mode) can decide."
+        }
+      }
+    },
+    "unbond": {
+      "name": "Unbond",
+      "description": "Take entities out of their bond. A bond left with one member is gone.",
+      "fields": {
+        "entity_id": {
+          "name": "Entities",
+          "description": "The entities to take out."
+        },
+        "restore": {
+          "name": "Restore",
+          "description": "Put them back as they were before they joined."
+        }
+      }
+    },
+    "bond_settings": {
+      "name": "Bond settings",
+      "description": "Change the settings of the bonds these entities are in.",
+      "fields": {
+        "entity_id": {
+          "name": "Entities",
+          "description": "Any member of the bond."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Mirror, wave, random delay or independent."
+        },
+        "delay": {
+          "name": "Delay",
+          "description": "Seconds between members (wave) or the longest random delay."
+        },
+        "calibration": {
+          "name": "Calibration",
+          "description": "Ceiling, average, floor or none."
+        },
+        "manual": {
+          "name": "Changes by hand",
+          "description": "apply, ask, keep, snap (undo) or leave."
+        }
+      }
+    },
+    "effect_settings": {
+      "name": "Effect settings",
+      "description": "Adjust playback on a light or its bond.",
+      "fields": {
+        "entity_id": {
+          "name": "Lights"
+        },
+        "speed": {
+          "name": "Speed"
+        },
+        "direction": {
+          "name": "Direction"
+        },
+        "spread": {
+          "name": "Spread"
+        },
+        "media_player": {
+          "name": "Album colors media player"
+        }
+      }
+    },
+    "cycle_mode": {
+      "name": "Cycle mode",
+      "description": "Switch to the next or previous effect on a light or bond."
+    }
+  },
+  "issues": {
+    "companion": {
+      "title": "Companion is still installed",
+      "description": "Companion is still installed: remove it, then restart. Tempo has imported its lights, bonds and effects."
+    }
+  }
+}

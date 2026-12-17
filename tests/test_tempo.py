@@ -1,0 +1,175 @@
+import asyncio
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "tempo"
+sys.path.insert(0, str(ROOT))
+import album
+import effects
+import migration
+
+
+def cover(first="red"):
+    image = Image.new("RGB", (100, 100), "gray")
+    for x, color, width in [(0, "black", 10), (10, "white", 10), (20, first, 25), (45, "blue", 15)]:
+        image.paste(color, (x, 0, x + width, 100))
+    stream = BytesIO()
+    image.save(stream, "PNG")
+    return stream.getvalue()
+
+
+class Album(unittest.IsolatedAsyncioTestCase):
+    def test_prominence_and_fallback(self):
+        self.assertEqual(album.palette(cover()), [[0, 100], [240, 100]])
+        stream = BytesIO()
+        Image.new("RGB", (10, 10), "gray").save(stream, "PNG")
+        self.assertEqual(album.palette(stream.getvalue()), [[0, 0]])
+        self.assertFalse(effects.fits(album.EFFECT, {"temp": True}))
+        self.assertTrue(effects.fits(album.EFFECT, {"color": True}))
+
+    async def test_bond_spread(self):
+        from test_bonds import bonds
+
+        state = NS(state="playing", attributes={"entity_picture": "/proxy"})
+        hass = NS(states={"media_player.a": state}, async_add_executor_job=asyncio.to_thread,
+                  loop=asyncio.get_running_loop())
+        hub = NS(hass=hass, covers=bonds.album.Covers(hass), pace=0.5, plays=lambda *_: True)
+        bond = bonds.Bond(NS(hass=hass, hub=hub), "pair", {
+            "members": ["light.a", "light.b"], "settings": {"media_player": "media_player.a"}})
+        image = AsyncMock(return_value=(cover(), "image/png"))
+        with patch.object(bonds.album, "entity", return_value=NS(async_get_media_image=image)):
+            for spread in (True, False):
+                bond.d["effect_spread"] = spread
+                sent = {}
+                ready = asyncio.Event()
+
+                def send(target, look, transition):
+                    sent[target] = look["hs_color"]
+                    if len(sent) == 2:
+                        ready.set()
+
+                bond._send = send
+                task = asyncio.create_task(bond._play(album.EFFECT, None))
+                try:
+                    await asyncio.wait_for(ready.wait(), 2)
+                    self.assertEqual(sent["light.a"] != sent["light.b"], spread)
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+    async def test_playback(self):
+        state = NS(state="playing", attributes={"entity_picture": "/proxy", "media_title": "A"})
+        hass = NS(states={"media_player.a": state}, async_add_executor_job=asyncio.to_thread)
+        hub = NS(hass=hass, covers=album.Covers(hass), pace=0.5)
+        base = {"on": True, "brightness": 100, "color_temp_kelvin": 3000}
+        player = effects.Player(album.EFFECT, base, speed=2)
+        play = album.Playback(hub, "media_player.a", player)
+        image = AsyncMock(return_value=(cover(), "image/png"))
+        with patch.object(album, "entity", return_value=NS(async_get_media_image=image)):
+            look, duration, fade = await play.next()
+            self.assertEqual((look["hs_color"], duration, fade), ([0, 100], 2, 1))
+            self.assertEqual(play.look(1)["hs_color"], [240, 100])
+            play.deadline = 0
+            self.assertEqual((await play.next())[0], play.look())
+            self.assertEqual(play.look()["hs_color"], [240, 100])
+            state.state = "paused"
+            await play.next()
+            self.assertEqual(play.look(1)["hs_color"], [0, 100])
+            image.assert_awaited_once()
+            state.attributes["media_title"] = "B"
+            image.return_value = (cover("lime"), "image/png")
+            look, _, fade = await play.next()
+            self.assertEqual((look["hs_color"], fade), ([120, 100], 1))
+            for status in ("idle", "off", "unavailable", "playing"):
+                play.deadline = 0
+                state.state = status
+                state.attributes["entity_picture"] = None
+                image.return_value = (None, None)
+                self.assertEqual((await play.next())[0], base)
+            state.attributes["entity_picture"] = "/new"
+            image.return_value = (cover(), "image/png")
+            self.assertEqual((await play.next())[0]["hs_color"], [0, 100])
+
+
+class Migration(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.storage = self.root / ".storage"
+        self.storage.mkdir()
+
+    def save(self, key, data):
+        (self.storage / key).write_text(json.dumps({"data": data}))
+
+    def test_import(self):
+        old, new = "light.a_companion", "light.a_tempo"
+        self.save("companion.lights", {"known": {"light.a": {}}, "settings": {"no_bonds": [old]},
+                                      "archive": {old: {"bond": {"members": [old]}}}})
+        self.save("companion.bonds2", {"bonds": {"x": {"members": [old, "light.b"]}}})
+        path = self.root / "companion/effects/a.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text("name: A")
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        self.assertEqual(migration.import_files(self.root), {old: new})
+        for p, data in before.items():
+            self.assertEqual(p.read_bytes(), data)
+        for key in ["lights", "bonds2"]:
+            data = (self.storage / ("tempo." + key)).read_text()
+            self.assertIn(new, data)
+            self.assertNotIn(old, data)
+        path.write_text("name: B")
+        self.assertIsNone(migration.import_files(self.root))
+        self.assertEqual((self.root / "tempo/effects/a.yaml").read_text(), "name: A")
+
+    def test_legacy(self):
+        self.save("companion.bonds", {"pair": {"members": ["light.a", "light.b"]}})
+        path = self.root / "companion/bonds/pair.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text("mode: wave")
+        migration.import_files(self.root)
+        data = json.loads((self.storage / "tempo.bonds2").read_text())
+        self.assertEqual(data["data"]["bonds"]["pair"]["settings"]["mode"], "wave")
+
+    def test_existing(self):
+        self.save("tempo.lights", {"settings": {"pace": 1}})
+        self.save("companion.lights", {"settings": {"pace": 2}})
+        self.assertIsNone(migration.import_files(self.root))
+        self.assertIn('"pace": 1', (self.storage / "tempo.lights").read_text())
+
+    async def test_clash_and_repairs(self):
+        issues, notification = Mock(), Mock()
+        hass = NS(config=NS(components={"companion"}, path=lambda: str(self.root)),
+                  data={}, async_add_executor_job=asyncio.to_thread, config_entries=NS(async_entries=lambda _: []))
+        self.save("companion.lights", {"known": {"light.a": {}}})
+        registry = NS(async_get=lambda _: NS(entities={}))
+        with patch.dict(sys.modules, {"homeassistant.helpers": NS(issue_registry=issues, entity_registry=registry),
+                                      "homeassistant.components": NS(persistent_notification=notification)}):
+            self.assertTrue(await migration.blocked(hass))
+            issues.async_create_issue.assert_called_once()
+            self.assertIn("light.a_tempo", notification.async_create.call_args.args[1])
+            hass.config.components.clear()
+            self.assertFalse(await migration.blocked(hass))
+            issues.async_delete_issue.assert_called_once()
+            notification.async_create.assert_called_once()
+
+
+class Rigo(unittest.TestCase):
+    def test_pinned_copy(self):
+        folder = ROOT / "frontend/rigo"
+        manifest = (folder / "MANIFEST.json").read_text(encoding="utf-8")
+        self.assertEqual(hashlib.sha256(manifest.encode()).hexdigest(),
+                         "9961b60daf53fb5bffcbccdefad936692f24481fc816067bce76acd893308742")
+        for key, digest in json.loads(manifest)["files"].items():
+            file = ROOT / "rigo.py" if key.startswith("py/") else folder / key
+            self.assertEqual(hashlib.sha256(file.read_text(encoding="utf-8").encode()).hexdigest(), digest)
+        self.assertIn("./rigo/js/index.js?v=1.0.0", (folder.parent / "tempo-panel.js").read_text(encoding="utf-8"))
