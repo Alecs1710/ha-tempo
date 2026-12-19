@@ -198,8 +198,8 @@ class Album(unittest.IsolatedAsyncioTestCase):
             "members": ["light.a", "light.b"], "settings": {"media_player": "media_player.a"}})
         image = AsyncMock(return_value=(cover(), "image/png"))
         with patch.object(bonds.album, "entity", return_value=NS(async_get_media_image=image)):
-            for spread in (True, False):
-                bond.d["effect_spread"] = spread
+            for mode, setting, spread in (("independent", True, True), ("wave", True, True), ("independent", False, False), ("mirror", True, False)):
+                bond.d.update(mode=mode, effect_spread=setting)
                 sent = {}
                 ready = asyncio.Event()
 

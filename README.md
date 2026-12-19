@@ -24,7 +24,7 @@ Use the Tempo lights dashboard card for one tile per bond. The Tempo bond tile f
 
 ## Album colors
 
-In **Lights & Bonds**, open the light's effect settings or the bond editor and choose a media player. Select **Album colors** in the wrapper's effects or on the bond page. Colour-capable members cycle through the cover palette. Speed controls the interval and spread offsets members across the palette. A paused player holds the dominant colour. Without artwork or active playback, the previous look returns. The effect stays armed until you change mode. Turning lights off pauses playback.
+In **Lights & Bonds**, open the light's effect settings or the bond editor and choose a media player. Select **Album colors** in the wrapper's effects or on the bond page. Colour-capable members cycle through the cover palette. Speed controls the interval and spread offsets members across the palette in every bond mode except mirror, where all lights show the same colour. A paused player holds the dominant colour. Without artwork or active playback, the previous look returns. The effect stays armed until you change mode. Turning lights off pauses playback.
 
 Tempo reads artwork through Home Assistant's media player entity and processes it locally. A player must supply cover bytes. Edited frame effects live in `/config/tempo/effects/`. Album colors is built in and has no YAML file.
 

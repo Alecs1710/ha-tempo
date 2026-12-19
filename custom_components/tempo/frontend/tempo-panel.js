@@ -712,7 +712,7 @@ class TempoPanel extends HTMLElement {
           { value: "alternate", label: "Alternate (opposite per light in independent mode)" },
           { value: "shuffle", label: "Shuffle (Album colors: a new order each round)" },
         ] } } },
-        { name: "effect_spread", label: "Spread in independent mode or Album colors", helper: "Stagger each light along the colour wheel or frames instead of mirroring.", selector: { boolean: {} } },
+        { name: "effect_spread", label: "Spread: each light at its own colour", helper: "In independent mode; Album colors also spreads in wave and random delay. Mirror always keeps all lights the same.", selector: { boolean: {} } },
       ] : []),
     ], { mode: s.mode, delay: s.delay, calibration: s.calibration, media_player: s.media_player || undefined, effect_speed: s.effect_speed ?? 1.0, effect_direction: s.effect_direction || "forward", effect_spread: s.effect_spread !== false }, (v) => {
       follow.data = v;

@@ -363,6 +363,11 @@ class Bond:
             self._transform_of = key
         return self._transform
 
+    @property
+    def spreads_album(self) -> bool:
+        """Whether Album colors gives each light its own colour. A mirror never does: all its lights look the same."""
+        return self.d["effect_spread"] and self.d["mode"] != "mirror"
+
     def players(self, effect: dict) -> list[str]:
         """The members that play an effect; the others keep the bond's look, steady."""
         return [e for e in self.members if self.hub.plays(e, effect)]
@@ -528,7 +533,7 @@ class Bond:
             tr = round(min(transition * 1.05, t + 0.15), 2) if transition else None
             delays = bl.delays("mirror" if playback else mode, len(targets), min(self.d["delay"], t * 2))
             for i, (delay, e) in enumerate(zip(delays, targets)):
-                if playback and self.d["effect_spread"]:
+                if playback and self.spreads_album:
                     look = playback.look(i)
                 if delay <= 0:
                     self._send(e, look, tr)

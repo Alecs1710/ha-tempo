@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- **A mirror bond plays Album colors in unison.** Spread (on by default) gave each light its own colour even in mirror mode. Mirror now always keeps all lights on the same colour; for a colour per light, choose another bond mode with Spread on.
+
 ## 1.5.0
 
 - **Back goes one level out.** From a bond, an effect or a calibration it goes to its list, and from a list or tab to the page you were on before Tempo. It no longer walks through the items and tabs you had open. The browser's Back, the phone's and the arrow at the top all do the same.

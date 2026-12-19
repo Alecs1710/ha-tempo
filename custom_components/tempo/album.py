@@ -310,7 +310,7 @@ class Playback:
             if not samples or target in self.hub.calibrating:
                 continue
             caps = self.hub.driver(target).caps()
-            current[target] = self.order[self.current(offset if bond and bond.d["effect_spread"] else 0)]
+            current[target] = self.order[self.current(offset if bond and bond.spreads_album else 0)]
             for i, entry in enumerate(palette):
                 look = self.look_at(self.order.index(i))
                 if bond:
